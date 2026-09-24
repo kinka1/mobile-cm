@@ -1,0 +1,4 @@
+interface:
+  display_name: "Flutter Clean Riverpod Generator"
+  short_description: "Generate clean Flutter apps with Riverpod."
+  default_prompt: "Generate a production-ready Flutter app using feature-first Clean Architecture and Riverpod while applying SOLID, YAGNI, KISS, and DRY."
