@@ -43,6 +43,7 @@ class _CashDetailScreenState extends ConsumerState<CashDetailScreen> {
       );
     }
 
+    final session = ref.watch(cashierSessionByIdProvider(effectiveSessionId));
     final summary = ref.watch(
       cashierSessionSummaryProvider(effectiveSessionId),
     );
@@ -90,7 +91,7 @@ class _CashDetailScreenState extends ConsumerState<CashDetailScreen> {
               data: (sessionOrders) => cashMovements.when(
                 data: (movements) => _CashDetailContent(
                   summary: item,
-                  session: currentSession,
+                  session: session,
                   orders: sessionOrders,
                   cashMovements: movements,
                   operatorName: operatorName,

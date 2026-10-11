@@ -247,7 +247,7 @@ class _CashDetailContent extends StatelessWidget {
             _InfoRow(
               label:
                   'Selisih Total\nTotal Penerimaan Aktual - Total Penerimaan Sistem',
-              value: _formatSignedRupiah(difference),
+              value: _formatRupiah(difference),
               bold: true,
             ),
           ],

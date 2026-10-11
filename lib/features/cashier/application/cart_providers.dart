@@ -62,9 +62,14 @@ class CartController extends Notifier<CartState> {
     final storeId = _storeId;
     if (!force && _loadedStoreId == storeId) return;
     state = state.copyWith(isLoading: true);
-    final carts = await ref
-        .read(cartRepositoryProvider)
-        .getCarts(storeId: storeId);
+    final List<PosCart> carts;
+    try {
+      carts = await ref.read(cartRepositoryProvider).getCarts(storeId: storeId);
+    } catch (error) {
+      AppLogger.error('CART', 'load carts failed', error);
+      state = state.copyWith(isLoading: false);
+      rethrow;
+    }
     _loadedStoreId = storeId;
     _hasLocalChanges = false;
     _deletedItemIds.clear();

@@ -1,5 +1,12 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
 import 'package:calon_mantoe/app/app.dart';
 import 'package:calon_mantoe/core/network/api_client.dart';
+import 'package:calon_mantoe/core/network/api_exception.dart';
+import 'package:calon_mantoe/core/network/network_providers.dart';
+import 'package:calon_mantoe/core/storage/storage_providers.dart';
+import 'package:calon_mantoe/core/storage/token_storage.dart';
 import 'package:calon_mantoe/features/attendance/application/attendance_providers.dart';
 import 'package:calon_mantoe/features/attendance/domain/entities/attendance.dart';
 import 'package:calon_mantoe/features/attendance/domain/repositories/attendance_repository.dart';
@@ -1335,6 +1342,241 @@ void main() {
     expect(find.text('Pemesan'), findsOneWidget);
     expect(find.text('Pelanggan Meja 3'), findsOneWidget);
   });
+
+  testWidgets('open cashier failure shows the error and keeps dialog open', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1200, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final repository = _FakeCashierSessionRepository(
+      hasOpenSession: false,
+      openSessionError: const ApiException(
+        'Kasir sudah dibuka di perangkat lain.',
+        statusCode: 422,
+      ),
+    );
+
+    await tester.pumpWidget(_testApp(cashierSessionRepository: repository));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byIcon(Icons.account_balance_wallet_outlined).first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Buka Kasir'));
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.descendant(of: find.byType(Dialog), matching: find.text('Simpan')),
+    );
+    await tester.pumpAndSettle();
+
+    expect(
+      find.descendant(
+        of: find.byType(SnackBar),
+        matching: find.text('Kasir sudah dibuka di perangkat lain.'),
+      ),
+      findsOneWidget,
+    );
+    expect(find.text('Kasir berhasil dibuka.'), findsNothing);
+    expect(find.text('Jumlah Uang Awal'), findsOneWidget);
+    expect(find.text('Belum ada sesi kasir aktif'), findsOneWidget);
+  });
+
+  testWidgets('cash detail shows cashier and outlet of the selected session', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1200, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final repository = _FakeCashierSessionRepository(
+      hasOpenSession: true,
+      pastSessions: const [
+        CashierSession(
+          id: 6,
+          storeId: 1,
+          employeeId: 4,
+          openingCash: 300000,
+          status: 'closed',
+          openedAt: '2026-07-28T09:00:00.000000Z',
+          storeName: 'Calon Mantu Cabang',
+          employeeName: 'Sari Kasir',
+        ),
+      ],
+    );
+
+    await tester.pumpWidget(_testApp(cashierSessionRepository: repository));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byIcon(Icons.account_balance_wallet_outlined).first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Sari Kasir'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Detail Kas'), findsOneWidget);
+    expect(find.text('Sari Kasir'), findsOneWidget);
+    expect(find.text('Calon Mantu Cabang'), findsOneWidget);
+    expect(find.text('Budi Operator'), findsNothing);
+    expect(find.text('Calon Mantu Main Store'), findsNothing);
+  });
+
+  testWidgets('cash movement detail formats a negative difference', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1200, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final repository = _FakeCashierSessionRepository(
+      hasOpenSession: true,
+      cashMovements: const [
+        CashMovement(
+          id: 3,
+          cashierSessionId: 7,
+          type: 'cash_out',
+          amount: 200000,
+          category: 'Operasional',
+          description: 'Bayar supplier',
+          createdAt: '2026-08-16T08:00:00.000000Z',
+        ),
+        CashMovement(
+          id: 1,
+          cashierSessionId: 7,
+          type: 'cash_in',
+          amount: 50000,
+          category: 'Tambahan modal',
+          description: 'Tambah uang kas awal',
+          createdAt: '2026-08-16T07:00:00.000000Z',
+        ),
+      ],
+    );
+
+    await tester.pumpWidget(_testApp(cashierSessionRepository: repository));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byIcon(Icons.account_balance_wallet_outlined).first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Lihat detail uang masuk dan keluar'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('-Rp150.000'), findsOneWidget);
+  });
+
+  test('cart load failure clears the loading flag', () async {
+    final cartRepository = _FakeCartRepository()
+      ..getCartsError = const ApiException(
+        'Tidak dapat terhubung ke server POS.',
+      );
+    final container = ProviderContainer(
+      overrides: [
+        authControllerProvider.overrideWith(
+          () => _FakeAuthController(authenticated: true),
+        ),
+        cartRepositoryProvider.overrideWith((ref) => cartRepository),
+      ],
+    );
+    addTearDown(container.dispose);
+    await container.read(authControllerProvider.future);
+
+    await expectLater(
+      container.read(cartControllerProvider.notifier).load(),
+      throwsA(isA<ApiException>()),
+    );
+
+    expect(container.read(cartControllerProvider).isLoading, isFalse);
+  });
+
+  test('rejected token on any request logs the user out', () async {
+    dotenv.loadFromString(envString: 'API_BASE_URL=https://api.test');
+    final tokenStorage = _FakeTokenStorage('expired-token');
+    final dio = Dio(BaseOptions(baseUrl: 'https://api.test'))
+      ..httpClientAdapter = _FakeHttpAdapter({
+        '/me': (
+          200,
+          {
+            'status': 'sukses',
+            'message': 'ok',
+            'data': {
+              'id': 1,
+              'name': 'Kasir Test',
+              'username': 'operator',
+              'employee_id': 3,
+              'current_store_id': 1,
+            },
+          },
+        ),
+        '/pos/carts': (401, {'message': 'Unauthenticated.'}),
+      });
+    final container = ProviderContainer(
+      overrides: [
+        tokenStorageProvider.overrideWithValue(tokenStorage),
+        apiClientProvider.overrideWithValue(
+          ApiClient(tokenStorage: tokenStorage, dio: dio),
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+    final initial = await container.read(authControllerProvider.future);
+    expect(initial.isAuthenticated, isTrue);
+
+    await expectLater(
+      container.read(apiClientProvider).getJson('/pos/carts'),
+      throwsA(isA<ApiException>()),
+    );
+    await pumpEventQueue();
+
+    expect(
+      container.read(authControllerProvider).value?.isAuthenticated,
+      isFalse,
+    );
+    expect(await tokenStorage.readToken(), isNull);
+  });
+
+  test('rejected token uses the session expired message', () async {
+    dotenv.loadFromString(envString: 'API_BASE_URL=https://api.test');
+    final dio = Dio(BaseOptions(baseUrl: 'https://api.test'))
+      ..httpClientAdapter = _FakeHttpAdapter({
+        '/pos/carts': (401, {'message': 'Unauthenticated.'}),
+      });
+    final client = ApiClient(
+      tokenStorage: _FakeTokenStorage('expired-token'),
+      dio: dio,
+    );
+
+    await expectLater(
+      client.getJson('/pos/carts'),
+      throwsA(
+        isA<ApiException>().having(
+          (error) => error.message,
+          'message',
+          'Sesi login tidak valid. Silakan login ulang.',
+        ),
+      ),
+    );
+  });
+
+  test('failed login keeps the backend message', () async {
+    dotenv.loadFromString(envString: 'API_BASE_URL=https://api.test');
+    final dio = Dio(BaseOptions(baseUrl: 'https://api.test'))
+      ..httpClientAdapter = _FakeHttpAdapter({
+        '/auth/login': (
+          401,
+          {'status': 'gagal', 'message': 'invalid credentials', 'data': null},
+        ),
+      });
+    final client = ApiClient(tokenStorage: _FakeTokenStorage(null), dio: dio);
+
+    await expectLater(
+      client.postJson(
+        '/auth/login',
+        body: {'username': 'operator', 'password': 'salah'},
+      ),
+      throwsA(
+        isA<ApiException>().having(
+          (error) => error.message,
+          'message',
+          'invalid credentials',
+        ),
+      ),
+    );
+  });
 }
 
 Future<void> _openManualTab(WidgetTester tester) async {
@@ -1388,9 +1630,17 @@ Widget _testApp({
 }
 
 class _FakeCashierSessionRepository implements CashierSessionRepository {
-  _FakeCashierSessionRepository({required this.hasOpenSession});
+  _FakeCashierSessionRepository({
+    required this.hasOpenSession,
+    this.openSessionError,
+    this.pastSessions = const [],
+    this.cashMovements,
+  });
 
   final bool hasOpenSession;
+  final ApiException? openSessionError;
+  final List<CashierSession> pastSessions;
+  final List<CashMovement>? cashMovements;
   String? lastCashMovementType;
   double? lastCashMovementAmount;
   String? lastCashMovementCategory;
@@ -1428,6 +1678,7 @@ class _FakeCashierSessionRepository implements CashierSessionRepository {
         storeName: 'Calon Mantu Main Store',
         employeeName: 'Budi Operator',
       ),
+      ...pastSessions,
     ];
   }
 
@@ -1501,26 +1752,27 @@ class _FakeCashierSessionRepository implements CashierSessionRepository {
     required int sessionId,
     int perPage = 100,
   }) async {
-    return const [
-      CashMovement(
-        id: 2,
-        cashierSessionId: 7,
-        type: 'cash_out',
-        amount: 20000,
-        category: 'Operasional',
-        description: 'Beli kantong plastik',
-        createdAt: '2026-08-16T07:30:00.000000Z',
-      ),
-      CashMovement(
-        id: 1,
-        cashierSessionId: 7,
-        type: 'cash_in',
-        amount: 50000,
-        category: 'Tambahan modal',
-        description: 'Tambah uang kas awal',
-        createdAt: '2026-08-16T07:00:00.000000Z',
-      ),
-    ];
+    return cashMovements ??
+        const [
+          CashMovement(
+            id: 2,
+            cashierSessionId: 7,
+            type: 'cash_out',
+            amount: 20000,
+            category: 'Operasional',
+            description: 'Beli kantong plastik',
+            createdAt: '2026-08-16T07:30:00.000000Z',
+          ),
+          CashMovement(
+            id: 1,
+            cashierSessionId: 7,
+            type: 'cash_in',
+            amount: 50000,
+            category: 'Tambahan modal',
+            description: 'Tambah uang kas awal',
+            createdAt: '2026-08-16T07:00:00.000000Z',
+          ),
+        ];
   }
 
   @override
@@ -1529,6 +1781,8 @@ class _FakeCashierSessionRepository implements CashierSessionRepository {
     required double openingCash,
     String? openingNotes,
   }) async {
+    final error = openSessionError;
+    if (error != null) throw error;
     return CashierSession(
       id: 8,
       storeId: storeId,
@@ -1848,6 +2102,7 @@ class _FakeCartRepository implements CartRepository {
   int _nextId = 1;
   int _nextCartId = 1;
   int getCartsCallCount = 0;
+  ApiException? getCartsError;
   String? lastCheckoutOrderType;
   String? lastCheckoutPaymentMethod;
   double? lastCheckoutAmountPaid;
@@ -1862,6 +2117,8 @@ class _FakeCartRepository implements CartRepository {
     String status = 'active',
   }) async {
     getCartsCallCount++;
+    final error = getCartsError;
+    if (error != null) throw error;
     return _carts
         .where((cart) => cart.storeId == storeId && cart.status == status)
         .toList(growable: false);
@@ -2520,4 +2777,45 @@ Map<String, dynamic> _productApiResponse({String name = 'Americano'}) {
       'is_active': true,
     },
   };
+}
+
+class _FakeTokenStorage implements TokenStorage {
+  _FakeTokenStorage(this._token);
+
+  String? _token;
+
+  @override
+  Future<String?> readToken() async => _token;
+
+  @override
+  Future<void> saveToken(String token) async => _token = token;
+
+  @override
+  Future<void> clearToken() async => _token = null;
+}
+
+class _FakeHttpAdapter implements HttpClientAdapter {
+  _FakeHttpAdapter(this.routes);
+
+  final Map<String, (int, Map<String, dynamic>)> routes;
+
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<Uint8List>? requestStream,
+    Future<void>? cancelFuture,
+  ) async {
+    final (statusCode, body) =
+        routes[options.path] ?? (404, {'message': 'Not found'});
+    return ResponseBody.fromString(
+      jsonEncode(body),
+      statusCode,
+      headers: {
+        Headers.contentTypeHeader: [Headers.jsonContentType],
+      },
+    );
+  }
+
+  @override
+  void close({bool force = false}) {}
 }

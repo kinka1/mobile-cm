@@ -26,6 +26,12 @@ class AuthController extends AsyncNotifier<AuthState> {
   @override
   Future<AuthState> build() async {
     final tokenStorage = ref.watch(tokenStorageProvider);
+    final unauthorized = ref
+        .watch(apiClientProvider)
+        .unauthorized
+        .listen((_) => _expireSession());
+    ref.onDispose(unauthorized.cancel);
+
     final token = await tokenStorage.readToken();
     if (token == null || token.isEmpty) {
       AppLogger.info('AUTH', 'no token found, showing login');
@@ -71,6 +77,13 @@ class AuthController extends AsyncNotifier<AuthState> {
   Future<void> logout() async {
     AppLogger.info('AUTH', 'logout requested');
     await ref.read(authRepositoryProvider).logout();
+    state = const AsyncData(AuthState.unauthenticated());
+  }
+
+  Future<void> _expireSession() async {
+    if (state.value?.isAuthenticated != true) return;
+    AppLogger.info('AUTH', 'token rejected by API, returning to login');
+    await ref.read(tokenStorageProvider).clearToken();
     state = const AsyncData(AuthState.unauthenticated());
   }
 

@@ -35,6 +35,19 @@ final cashierSessionsProvider = FutureProvider<List<CashierSession>>((ref) {
       .getSessions(storeId: storeId, perPage: 100);
 });
 
+final cashierSessionByIdProvider = Provider.family<CashierSession?, int>((
+  ref,
+  sessionId,
+) {
+  final current = ref.watch(currentCashierSessionProvider).value;
+  if (current?.id == sessionId) return current;
+  final sessions = ref.watch(cashierSessionsProvider).value ?? const [];
+  for (final session in sessions) {
+    if (session.id == sessionId) return session;
+  }
+  return null;
+});
+
 final cashierSessionSummaryProvider =
     FutureProvider.family<CashierSessionSummary, int>((ref, sessionId) {
       return ref
@@ -112,24 +125,23 @@ class CurrentCashierSessionController extends AsyncNotifier<CashierSession?> {
       'SESSION',
       'opening cashier storeId=${user.currentStoreId ?? 1} employeeId=${user.employeeId} openingCash=$openingCash',
     );
-    state = const AsyncLoading();
-    state = await AsyncValue.guard(() {
-      return ref
+    try {
+      final session = await ref
           .read(cashierSessionRepositoryProvider)
           .openSession(
             storeId: user.currentStoreId ?? 1,
             openingCash: openingCash,
             openingNotes: openingNotes,
           );
-    });
-    state.whenOrNull(
-      data: (session) => AppLogger.info(
+      state = AsyncData(session);
+      AppLogger.info(
         'SESSION',
-        'open cashier success sessionId=${session?.id} status=${session?.status}',
-      ),
-      error: (error, _) =>
-          AppLogger.error('SESSION', 'open cashier failed', error),
-    );
+        'open cashier success sessionId=${session.id} status=${session.status}',
+      );
+    } catch (error) {
+      AppLogger.error('SESSION', 'open cashier failed', error);
+      rethrow;
+    }
   }
 
   Future<void> closeSession({

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:calon_mantoe/core/debug/app_logger.dart';
 import 'package:calon_mantoe/core/network/api_exception.dart';
 import 'package:calon_mantoe/core/storage/token_storage.dart';
@@ -35,6 +37,9 @@ class ApiClient {
               '${error.requestOptions.method} ${error.requestOptions.uri} -> ${error.response?.statusCode ?? 'no-status'} data=${_sanitize(error.response?.data)}',
               error.message,
             );
+            if (_isRejectedToken(error)) {
+              _unauthorizedController.add(null);
+            }
             handler.next(error);
           },
         ),
@@ -62,6 +67,9 @@ class ApiClient {
   );
 
   final Dio _dio;
+  final _unauthorizedController = StreamController<void>.broadcast();
+
+  Stream<void> get unauthorized => _unauthorizedController.stream;
 
   Future<Map<String, dynamic>> getJson(
     String path, {
@@ -215,7 +223,16 @@ class ApiClient {
     return getJson(path, queryParameters: queryParameters);
   }
 
+  static bool _isRejectedToken(DioException error) {
+    return error.response?.statusCode == 401 &&
+        error.requestOptions.headers.containsKey('Authorization');
+  }
+
   String _messageFromDio(DioException error) {
+    if (_isRejectedToken(error)) {
+      return 'Sesi login tidak valid. Silakan login ulang.';
+    }
+
     final data = error.response?.data;
     if (data is Map<String, dynamic>) {
       final errors = data['errors'];

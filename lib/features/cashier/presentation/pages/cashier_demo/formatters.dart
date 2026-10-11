@@ -1,7 +1,8 @@
 part of '../cashier_demo_page.dart';
 
 String _formatRupiah(double value) {
-  final number = value.round().toString();
+  final rounded = value.round();
+  final number = rounded.abs().toString();
   final buffer = StringBuffer();
   for (var i = 0; i < number.length; i++) {
     final position = number.length - i;
@@ -10,18 +11,13 @@ String _formatRupiah(double value) {
       buffer.write('.');
     }
   }
-  return 'Rp$buffer';
+  return rounded < 0 ? '-Rp$buffer' : 'Rp$buffer';
 }
 
 double _parseMoney(String value) {
   final normalized = value.replaceAll('.', '').replaceAll(',', '').trim();
   if (normalized.isEmpty) return 0;
   return double.tryParse(normalized) ?? 0;
-}
-
-String _formatSignedRupiah(double value) {
-  if (value < 0) return '-${_formatRupiah(value.abs())}';
-  return _formatRupiah(value);
 }
 
 String _cashMovementCompactLabel(CashMovement movement) {
