@@ -520,6 +520,9 @@ Catatan Flutter:
 
 ## 8. Cashier Session
 
+> Catatan mode offline: aplikasi tidak lagi memanggil endpoint ini untuk transaksi, sesi kasir, dan uang masuk/keluar. Semuanya disimpan di perangkat lalu dikirim lewat `POST /api/pos/sync` (lihat bagian 16). Deskripsi di bawah tetap berlaku untuk backend.
+
+
 ### 8.1 Open Cashier Session
 
 ```http
@@ -989,6 +992,9 @@ Response `200`:
 ```
 
 ## 9. Cash Order
+
+> Catatan mode offline: aplikasi tidak lagi memanggil endpoint ini untuk transaksi, sesi kasir, dan uang masuk/keluar. Semuanya disimpan di perangkat lalu dikirim lewat `POST /api/pos/sync` (lihat bagian 16). Deskripsi di bawah tetap berlaku untuk backend.
+
 
 ### 9.1 Create Cashier Order With Cash Payment
 
@@ -1503,27 +1509,29 @@ Flutter handling:
 
 ## 13. Endpoint Summary
 
-| Feature | Method | Endpoint |
-|---|---|---|
-| Login | `POST` | `/api/auth/login` |
-| Current user | `GET` | `/api/me` |
-| User stores | `GET` | `/api/me/stores` |
-| Set current store | `POST` | `/api/me/current-store` |
-| Logout | `POST` | `/api/auth/logout` |
-| Menu | `GET` | `/api/pos/menu` |
-| Open cashier | `POST` | `/api/pos/cashier-sessions/open` |
-| Current cashier | `GET` | `/api/pos/cashier-sessions/current` |
-| List cashier sessions | `GET` | `/api/pos/cashier-sessions` |
-| Cashier detail | `GET` | `/api/pos/cashier-sessions/{cashierSession}` |
-| Cash movement create | `POST` | `/api/pos/cashier-sessions/{cashierSession}/cash-movements` |
-| Cash movements | `GET` | `/api/pos/cashier-sessions/{cashierSession}/cash-movements` |
-| Cashier orders | `GET` | `/api/pos/cashier-sessions/{cashierSession}/orders` |
-| Cashier summary | `GET` | `/api/pos/cashier-sessions/{cashierSession}/summary` |
-| Close cashier | `POST` | `/api/pos/cashier-sessions/{cashierSession}/close` |
-| Create cash order | `POST` | `/api/pos/cashier-orders` |
-| List orders | `GET` | `/api/pos/orders` |
-| Order detail | `GET` | `/api/pos/orders/{order}` |
-| Update order status | `PATCH` | `/api/pos/orders/{order}/status` |
+Kolom terakhir menunjukkan pemakaian oleh aplikasi sejak mode offline. Endpoint "Tidak dipakai" masih ada di backend.
+
+| Feature | Method | Endpoint | Pemakaian aplikasi |
+|---|---|---|---|
+| Login | `POST` | `/api/auth/login` | Dipakai |
+| Current user | `GET` | `/api/me` | Dipakai |
+| User stores | `GET` | `/api/me/stores` | Dipakai |
+| Set current store | `POST` | `/api/me/current-store` | Dipakai |
+| Logout | `POST` | `/api/auth/logout` | Dipakai |
+| Menu | `GET` | `/api/pos/menu` | Dipakai |
+| Open cashier | `POST` | `/api/pos/cashier-sessions/open` | Tidak dipakai (diganti `session_open` di `/api/pos/sync`) |
+| Current cashier | `GET` | `/api/pos/cashier-sessions/current` | Dipakai saat persiapan awal toko |
+| List cashier sessions | `GET` | `/api/pos/cashier-sessions` | Tidak dipakai (rekap dari data lokal) |
+| Cashier detail | `GET` | `/api/pos/cashier-sessions/{cashierSession}` | Tidak dipakai |
+| Cash movement create | `POST` | `/api/pos/cashier-sessions/{cashierSession}/cash-movements` | Tidak dipakai (diganti `cash_movement`) |
+| Cash movements | `GET` | `/api/pos/cashier-sessions/{cashierSession}/cash-movements` | Tidak dipakai |
+| Cashier orders | `GET` | `/api/pos/cashier-sessions/{cashierSession}/orders` | Tidak dipakai |
+| Cashier summary | `GET` | `/api/pos/cashier-sessions/{cashierSession}/summary` | Tidak dipakai |
+| Close cashier | `POST` | `/api/pos/cashier-sessions/{cashierSession}/close` | Tidak dipakai (diganti `session_close`) |
+| Create cash order | `POST` | `/api/pos/cashier-orders` | Tidak dipakai (diganti `order`) |
+| List orders | `GET` | `/api/pos/orders` | Tidak dipakai (riwayat dari data lokal) |
+| Order detail | `GET` | `/api/pos/orders/{order}` | Tidak dipakai |
+| Update order status | `PATCH` | `/api/pos/orders/{order}/status` | Dipakai |
 
 ## 14. Implementation Notes For Flutter Repository Layer
 
@@ -1594,3 +1602,54 @@ POST create cash order
 Beberapa endpoint POS saat ini belum semuanya berada di middleware `auth:sanctum`. Walaupun begitu, aplikasi Flutter kasir harus tetap mengirim Bearer token untuk semua endpoint POS agar siap jika backend diperketat di kemudian hari.
 
 Dokumen ini sengaja tidak mendokumentasikan endpoint order QR meja, QRIS, Midtrans, dan BNI QRIS karena aplikasi POS yang diminta hanya menggunakan pembayaran cash.
+
+## 16. Sinkronisasi Offline
+
+Aplikasi bekerja offline-first: sesi kasir, order, uang masuk/keluar, dan penutupan kasir disimpan di SQLite perangkat lalu masuk antrian (outbox). Antrian dikirim ke backend lewat satu endpoint. Kontrak lengkap (payload per jenis, kode hasil) ada di `docs/superpowers/specs/2026-10-11-offline-mode-backend-guide.md` bagian 4; ringkasan di bawah.
+
+Endpoint lama untuk checkout, keranjang tersimpan, sesi kasir, dan uang masuk/keluar tidak lagi dipakai aplikasi (lihat bagian 13). Keranjang meja hanya ada di perangkat. Kunci idempotensi checkout lama diganti `local_id` setiap entri.
+
+### 16.1 Request
+
+```http
+POST /api/pos/sync
+Authorization: Bearer <token>
+Accept: application/json
+Content-Type: application/json
+```
+
+```json
+{
+  "store_id": 1,
+  "entries": [
+    { "local_id": "3f8b1c2e-6a1d-4f5e-9b7a-1c2d3e4f5a6b", "type": "session_open", "payload": {} },
+    { "local_id": "7c9d0e1f-2a3b-4c5d-8e9f-0a1b2c3d4e5f", "type": "order", "payload": {} }
+  ]
+}
+```
+
+- `store_id` ada di level atas; semua entri dalam satu request untuk toko itu.
+- `entries` berisi 1-20 entri, diproses berurutan. Aplikasi mengirim paling banyak 20 entri per request, yang tertua dulu, dengan timeout 30 detik.
+- `local_id` adalah UUID yang dibuat tablet dan menjadi kunci anti-dobel. Payload yang sama persis dikirim ulang pada setiap percobaan.
+- `type`: `session_open`, `order`, `cash_movement`, `session_close`.
+- Waktu ISO-8601 UTC, uang dalam rupiah tanpa desimal.
+
+### 16.2 Hasil per entri dan penanganan di aplikasi
+
+Server membalas HTTP 200 dengan `data.results[]` berurutan: `local_id`, `status`, `server_id`, `order_number` (untuk `order`), `duplicate`, serta `code` dan `message` bila tidak `ok`.
+
+| `status` | Penanganan di aplikasi |
+|---|---|
+| `ok` | Entri ditandai tersinkron dan `server_id` disimpan. Untuk order, nomor struk sementara `T…` diganti `order_number` dari server. `duplicate: true` berarti sudah pernah diterima; diperlakukan sama seperti `ok` |
+| `rejected` | Ditolak karena alasan bisnis. Entri menjadi "Perlu perhatian" dan tidak dikirim ulang otomatis. Kasir bisa "Coba lagi" atau "Abaikan" di panel sinkron |
+| `retry` | Belum bisa diproses (misalnya `session_unknown`, `in_progress`, `server_error`). Entri tetap antri dan dikirim ulang dengan jeda 30 detik, 1 menit, 2 menit, lalu 5 menit |
+
+Respons non-200 menghentikan putaran sinkron, dan entri di batch itu tetap antri:
+
+| HTTP | Penanganan |
+|---|---|
+| 401 | Token dihapus dan kasir kembali ke login. Antrian tetap tersimpan dan dikirim setelah login ulang |
+| 403 / 422 | Putaran berhenti dengan pesan galat; entri tetap antri |
+| 5xx, 429, atau jaringan gagal | Status jaringan menjadi offline; coba lagi dengan jeda di atas |
+
+Aplikasi juga memanggil `GET /api/me` untuk "Cek & Sinkronkan" (mengukur latensi; balasan 3 detik atau lebih ditampilkan "Lambat").

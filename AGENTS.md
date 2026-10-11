@@ -8,7 +8,8 @@ Single source of truth for AI agents on this repo. opencode reads this file dire
 - **Who:** cashiers/operators. Each user is an employee (`employee_id`) and works in one store at a time (`current_store_id`), switching among the stores they can access.
 - **Where:** Android, tablet-first (landscape, sidebar at width ≥ 900), still usable on phones (drawer). Receipts print on a 58 mm Bluetooth Classic ESC/POS thermal printer.
 - **Language:** every user-facing string and error message is Indonesian.
-- **Out of scope:** payment gateways (Midtrans, BNI QRIS), payment webhooks, QR code generation, table-QR/self ordering, offline mode, kitchen display.
+- **Offline-first:** the cashier works without a network. Sessions, orders and cash movements are saved in a local SQLite database and queued in an outbox that syncs to `POST /pos/sync` in the background.
+- **Out of scope:** payment gateways (Midtrans, BNI QRIS), payment webhooks, QR code generation, table-QR/self ordering, kitchen display.
 
 ## 2. Glossary
 
@@ -22,11 +23,15 @@ Single source of truth for AI agents on this repo. opencode reads this file dire
 | Detail Kas | Report for one session: sales by method, sold products, cash movements, reconciliation | `CashDetailScreen` |
 | Selisih | Difference: actual cash − cash expected by the system | `cashDifference` |
 | Daftar Produk Terjual | Products sold in one session, opened from Detail Kas | `SoldProductsScreen` |
-| Cart / Keranjang (Simpan) | Named cart saved on the backend (e.g. a table or customer); several can be open | `PosCart`, `CartController` |
+| Cart / Keranjang (Simpan) | Named cart (e.g. a table or customer) stored on the device only; several can be open | `PosCart`, `CartController`, `LocalCartRepository` |
 | Item manual | Free-text line with a manual price (tab "Manual") | `CartItem.custom` |
 | Modifier | Product add-on with a price delta | `PosModifier` |
 | Tipe order | `takeaway` or `dine_in_cashier` (with table label) | `PaymentScreen` |
-| Bayar | Checkout of the selected cart | `CartController.checkout` |
+| Bayar | Local checkout of the active cart: the order is saved on the device and queued for sync | `CartController.checkout` |
+| Sinkronisasi / antrian (outbox) | Background upload of locally saved sessions, orders, cash movements and session closes to the backend, oldest first | `SyncController`, `SyncEngine`, `OutboxRepository` |
+| Nomor struk sementara | Order number `T…` given on the device until the backend returns the real `order_number` | `LocalOrderRepository.placeOrder` |
+| Cek & Sinkronkan | Button in the sync panel: pings the server, refreshes the menu and syncs now, ignoring backoff | `SyncController.syncNow`, `SyncPanel` |
+| Perlu perhatian | Entries the backend rejected; the cashier can retry or ignore them | `SyncPanel`, `OutboxState.failed` |
 | Cetak Struk / Cetak Pesanan | Customer receipt / kitchen ticket | `PrinterController` |
 | Riwayat | Order history | `HistoryScreen` |
 | Absen Masuk / Pulang | Attendance clock-in (GPS + selfie) / clock-out (GPS) | `AttendanceController` |
@@ -40,18 +45,22 @@ These must keep holding after any change. Most are enforced by the backend too; 
 1. The user must be logged in and have an `employee_id`. All POS data is scoped to `auth.user.currentStoreId` (providers fall back to `1` when it is unknown).
 2. Switching store resets the local cart and menu filter and refreshes every store-scoped provider.
 3. Checkout needs an open cashier session for the store. One employee can have only one `open` session per store. Without a session, **Bayar** sends the cashier to Rekap Kas. Logout is blocked while a session is open.
+   - Closing the cashier first tries to sync for 10 s, then warns with "{n} data belum terkirim. Data akan dikirim otomatis saat jaringan tersedia." and closes locally.
+   - Logout and store switch are refused while data is queued (`pendingSyncBlocker`), with "Masih ada {n} data belum terkirim. Sinkronkan dulu.".
+   - Store switch needs the network (it calls the backend), with "Ganti toko butuh koneksi internet.".
 4. **Payment methods:** `cash`, `transfer` and `qris`. Transfer and QRIS are only *recorded*: the cashier confirms the payment outside the app. There is no gateway, no webhook and no QR generation. `amount_paid` is sent only for cash, must be ≥ the total, and change = paid − total.
 5. **Checkout flow** (`CartController.checkout`):
    - Validate, then save the order, its items and an outbox entry locally in one transaction (`LocalOrderRepository.placeOrder`).
-   - The order takes a temporary number `T{storeId}-{yyMMdd}-{seq}` and checkout returns at once.
+   - The order takes a temporary number `T{storeId}-{yyMMdd WIB}-{4-digit sequence}`, counted per store per WIB day, and checkout returns at once.
    - Sync to `POST /pos/sync` happens in the background. The idempotency key is the order's `local_id`.
    - Never mutate the cart while a save or checkout is in flight.
 6. A checked-out order is `paid` and `preparing`, and the backend deducts stock. A `completed` order cannot change status.
 7. **Money and time:**
    - Rupiah amounts display as whole numbers: `Rp1.500.000`, with negatives as `-Rp150.000`.
    - Times display in WIB (UTC+7).
-8. **HTTP 401 on a request that carried a token:** clear the token, return to the login page, and show "Sesi login tidak valid. Silakan login ulang.". A failed login keeps the backend's message.
+8. **HTTP 401 on a request that carried a token:** clear the token, return to the login page, and show "Sesi login tidak valid. Silakan login ulang.". A failed login keeps the backend's message. The local database and outbox are kept; queued data is sent after the next login.
 9. Receipts print only on explicit user action, never automatically.
+10. Saved (table) carts exist only on the device. They are never sent to the backend; only the checked-out order is synced.
 
 ## 4. Architecture
 
@@ -61,7 +70,7 @@ Feature-first Clean Architecture with Riverpod. Dependency direction:
 presentation -> application -> domain <- data        core <- (everything)
 ```
 
-Each feature under `lib/features/<feature>/` (`auth`, `cashier`, `products`, `stock`, `attendance`) has these layers:
+Each feature under `lib/features/<feature>/` (`auth`, `cashier`, `products`, `stock`, `attendance`, `sync`) has these layers:
 
 | Layer | Contents |
 |---|---|
@@ -79,6 +88,16 @@ Each feature under `lib/features/<feature>/` (`auth`, `cashier`, `products`, `st
 - Backend responses use the envelope `{status, message, data}`. Parse them with `ApiResponse.fromJson`, and lists with `PaginatedResponse.fromJson`.
 - Presentation catches `ApiException` and shows `error.message`.
 
+**Offline storage and sync**
+- `lib/core/database/`: `LocalDatabase` (sqflite, schema v1, file `calon_mantoe.db`) with the tables for sessions, orders, cash movements, carts, menu cache, `outbox`, `counters` and a `kv` table (`KeyValueStore`) for small values such as the cached user and bootstrap flags.
+- Local-first repositories (`cashier/data/local/`: `LocalOrderRepository`, `LocalCashierSessionRepository`, `LocalCartRepository`, `CachedMenuRepository`) read and write SQLite. Each write that must reach the backend also adds an outbox entry in the same transaction. Money is stored as INTEGER rupiah and times as ISO-8601 UTC.
+- `lib/features/sync/` owns the outbox:
+  - `SyncEngine` sends the oldest entries first in batches of at most 20 to `POST /pos/sync` and applies the per-entry results (`ok`, `rejected`, `retry`).
+  - `SyncController` runs rounds single-flight. Triggers: a write (`nudge`), app resume, a store change, a 30 s poll while data is queued, and Cek & Sinkronkan. It exposes the queue counts and the network state (online, slow from 3 s, offline). After a failed round it retries after 30 s, 1 m, 2 m, then 5 m.
+  - After a successful round it purges synced sessions that are closed and older than 7 days. `pending` and `failed` entries are never purged.
+  - `SyncStatusIndicator` and `SyncPanel` show the state in the UI.
+- `OfflineBootstrapper` prepares each store on first use: one online pass fills the menu cache and imports the open cashier session and table carts. Until then the store needs the network.
+
 **Auth**
 - `AuthController` validates the stored token against `/me` on startup.
 - `_AuthGate` in `lib/app/app.dart` shows `LoginPage` or `CashierDemoPage`.
@@ -93,7 +112,7 @@ Each feature under `lib/features/<feature>/` (`auth`, `cashier`, `products`, `st
 - Receipt bytes are built in `bluetooth_receipt_printer/receipt_bytes.dart`.
 
 **API contract**
-- `POS_FLUTTER_API_REFERENCE.md` describes the endpoints.
+- `POS_FLUTTER_API_REFERENCE.md` describes the endpoints, including "Sinkronisasi Offline" (`POST /pos/sync`), which the app uses for sessions, orders and cash movements.
 - `POS_CART_SYNC_ITEMS_API.md` covers the sync (replace) mode for cart items, and `POS_CART_BULK_ITEMS_API.md` covers the bulk (add) mode.
 
 ## 5. Constraints
@@ -174,7 +193,8 @@ flutter run                      # needs a reachable API_BASE_URL (see .env)
 dart format .
 flutter analyze
 flutter test
-flutter test --plain-name 'cart sync sends final items with put request'   # single test
+flutter test test/offline/       # database, sync and local repository tests
+flutter test --plain-name 'menu response maps product modifiers'   # single test
 flutter build apk --debug
 node --test .agents/policy/      # guard rule tests
 ```
