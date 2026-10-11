@@ -164,7 +164,13 @@ void main() {
     final t = _build((_) => (200, '[1,2]'));
     await expectLater(
       t.repo.push(storeId: 1, entries: [_entry()]),
-      throwsA(isA<ApiException>()),
+      throwsA(
+        isA<ApiException>().having(
+          (e) => e.message,
+          'message',
+          'Format response API tidak valid.',
+        ),
+      ),
     );
   });
 

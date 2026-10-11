@@ -102,14 +102,16 @@ void main() {
     expect(result.networkFailed, isTrue);
     expect(result.unauthorized, isFalse);
     expect(result.sent, 0);
+    expect(result.failureMessage, 'Tidak dapat terhubung ke server POS.');
+    expect(result.failureStatus, isNull);
     expect(result.latency, isNull);
     final all = await rows();
     expect(all.map((r) => r['state']), ['pending', 'pending']);
     expect(all.map((r) => r['attempts']), [1, 1]);
   });
 
-  test('engine treats 5xx and 429 as network failure', () async {
-    for (final code in [500, 503, 429]) {
+  test('engine treats 1xx-3xx, 5xx and 429 as network failure', () async {
+    for (final code in [500, 503, 429, 302]) {
       final db = await local.database;
       await db.delete('outbox');
       await enqueue('a');
@@ -131,6 +133,8 @@ void main() {
     final result = await engineFor(remote).run(storeId: 1);
 
     expect(result.unauthorized, isTrue);
+    expect(result.failureStatus, 401);
+    expect(result.failureMessage, 'Sesi');
     expect(result.networkFailed, isFalse);
     final all = await rows();
     expect(all, hasLength(1));
@@ -146,6 +150,8 @@ void main() {
 
     final result = await engineFor(remote).run(storeId: 1);
 
+    expect(result.failureStatus, 422);
+    expect(result.failureMessage, 'Data tidak valid.');
     expect(result.networkFailed, isFalse);
     expect(result.unauthorized, isFalse);
     final all = await rows();
@@ -160,6 +166,8 @@ void main() {
     final result = await engineFor(remote).run(storeId: 1);
 
     expect(result.networkFailed, isTrue);
+    expect(result.failureMessage, 'Respons sinkron tidak valid.');
+    expect(result.failureStatus, isNull);
     final all = await rows();
     expect(all.single['state'], 'pending');
     expect(all.single['attempts'], 1);

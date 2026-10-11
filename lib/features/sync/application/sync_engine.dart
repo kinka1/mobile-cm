@@ -12,6 +12,8 @@ class SyncRoundResult {
     this.networkFailed = false,
     this.unauthorized = false,
     this.latency,
+    this.failureMessage,
+    this.failureStatus,
   });
 
   final int sent;
@@ -26,6 +28,12 @@ class SyncRoundResult {
 
   /// Duration of the last successful push, or null when nothing was sent.
   final Duration? latency;
+
+  /// Why the round stopped on a whole-request failure; null otherwise.
+  final String? failureMessage;
+
+  /// HTTP status of that failure, or null when there was none.
+  final int? failureStatus;
 }
 
 /// Runs one sync round: sends the outbox in FIFO batches until it is empty or
@@ -66,12 +74,13 @@ class SyncEngine {
         await outbox.releaseForRetry(ids, now: now());
         final status = error is ApiException ? error.statusCode : null;
         final unauthorized = status == 401;
-        // A 4xx other than 401/429 means the server answered, so it is
+        // A 400-499 status other than 401/429 means the server answered, so it is
         // reachable. Everything else (no status, 5xx, 429, unparseable
         // responses) counts as a network problem.
         final serverReachable =
             error is ApiException &&
             status != null &&
+            status >= 400 &&
             status < 500 &&
             status != 429;
         AppLogger.info('SYNC', 'stop: ${_reason(error)} batch=${batch.length}');
@@ -82,6 +91,10 @@ class SyncEngine {
           networkFailed: !unauthorized && !serverReachable,
           unauthorized: unauthorized,
           latency: latency,
+          failureMessage: error is ApiException
+              ? error.message
+              : 'Respons sinkron tidak valid.',
+          failureStatus: status,
         );
       }
       latency = now().difference(started);
