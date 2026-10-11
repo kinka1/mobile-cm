@@ -23,7 +23,7 @@ void _showCloseCashierDialog(
                   MediaQuery.viewInsetsOf(context).bottom -
                   48,
             ),
-            child: _CashierModalFrame(
+            child: CashierModalFrame(
               child: SingleChildScrollView(
                 padding: const EdgeInsets.all(28),
                 child: Column(
@@ -118,7 +118,7 @@ void _showCloseCashierDialog(
 
                                     setState(() => isSubmitting = true);
                                     try {
-                                      await ref
+                                      final queued = await ref
                                           .read(
                                             currentCashierSessionProvider
                                                 .notifier,
@@ -135,9 +135,11 @@ void _showCloseCashierDialog(
                                         ScaffoldMessenger.of(
                                           pageContext,
                                         ).showSnackBar(
-                                          const SnackBar(
+                                          SnackBar(
                                             content: Text(
-                                              'Kasir berhasil ditutup.',
+                                              queued > 0
+                                                  ? '$queued data belum terkirim. Data akan dikirim otomatis saat jaringan tersedia.'
+                                                  : 'Kasir berhasil ditutup.',
                                             ),
                                           ),
                                         );

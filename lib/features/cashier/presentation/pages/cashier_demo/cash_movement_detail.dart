@@ -249,6 +249,11 @@ class _CashMovementTile extends StatelessWidget {
                     ),
                   ),
                 ],
+                if (movement.syncState == SyncState.pending ||
+                    movement.syncState == SyncState.failed) ...[
+                  const SizedBox(height: 4),
+                  _SyncMarker(syncState: movement.syncState),
+                ],
               ],
             ),
           ),

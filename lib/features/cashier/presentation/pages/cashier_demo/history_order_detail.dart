@@ -65,6 +65,7 @@ class _OrderHistoryList extends StatelessWidget {
               method: _paymentLabel(order.paymentMethod),
               amount: _formatRupiah(order.totalAmount),
               time: _formatTime(order.createdAt),
+              syncState: order.syncState,
             ),
         ],
       ],

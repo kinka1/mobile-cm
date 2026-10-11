@@ -194,7 +194,7 @@ Design rules (`[enforced]` = blocked by the agent hooks):
 - Colours only from `AppColors` `[enforced]`. Token names map to constants: `red`, `green`, `ink`, `muted`, `line`, `surface`, `grey`, `tabs-track` → `tabsTrack`, `keypad-surface` → `keypadSurface`, `keypad-key` → `keypadKey`; shadows use `AppColors.cardShadow`, `AppColors.keyShadow` or `Colors.black.withValues(alpha: …)`.
 - Roboto only, set once in `AppTheme` `[enforced]`. Text styles come from the design system scale: `page-title` 21/w800 (`_Styles.title`), `dialog-title` 22/w900, `heading` 16/w800 (`_Styles.heading`), body 14.
 - Radius: `4` for modal and cashier-session buttons, `6` for modal frames, search and cards, `8` for summary cards and quantity buttons, `999` for pills.
-- Modals use `_CashierModalFrame`; Batal (`surface`) left with flex 1, Simpan (`red`) right with flex 2.
+- Modals use `CashierModalFrame` (`lib/app/widgets/cashier_modal_frame.dart`); Batal (`surface`) left with flex 1, Simpan (`red`) right with flex 2.
 - `red` is for the main action and selected state only; `green` only for money in and OK status, always with a word or icon.
 - Money `Rp1.500.000`, negatives `-Rp150.000`; dates `Senin, 11 Okt 2026 14:05 WIB`.
 

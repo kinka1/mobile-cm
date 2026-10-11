@@ -17,7 +17,7 @@ Future<String?> _showCartNameDialog(BuildContext context) {
                 MediaQuery.viewInsetsOf(context).bottom -
                 48,
           ),
-          child: _CashierModalFrame(
+          child: CashierModalFrame(
             child: SingleChildScrollView(
               padding: const EdgeInsets.all(28),
               child: Column(
@@ -125,7 +125,7 @@ Future<String?> _showItemNotesDialog(
                 MediaQuery.viewInsetsOf(context).bottom -
                 48,
           ),
-          child: _CashierModalFrame(
+          child: CashierModalFrame(
             child: SingleChildScrollView(
               padding: const EdgeInsets.all(28),
               child: Column(
@@ -218,7 +218,7 @@ Future<List<PosModifier>?> _showProductModifierDialog(
                     MediaQuery.viewInsetsOf(context).bottom -
                     48,
               ),
-              child: _CashierModalFrame(
+              child: CashierModalFrame(
                 child: SingleChildScrollView(
                   padding: const EdgeInsets.all(28),
                   child: Column(

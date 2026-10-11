@@ -1,5 +1,7 @@
 import 'package:calon_mantoe/app/theme/app_colors.dart';
+import 'package:calon_mantoe/app/widgets/cashier_modal_frame.dart';
 import 'package:calon_mantoe/core/debug/app_logger.dart';
+import 'package:calon_mantoe/core/formatting/wib_date.dart';
 import 'package:calon_mantoe/core/network/api_exception.dart';
 import 'package:calon_mantoe/features/attendance/presentation/pages/attendance_page.dart';
 import 'package:calon_mantoe/features/auth/application/auth_providers.dart';
@@ -22,6 +24,9 @@ import 'package:calon_mantoe/features/products/presentation/pages/product_manage
 import 'package:calon_mantoe/features/stock/presentation/pages/stock_page.dart';
 import 'package:calon_mantoe/features/sync/application/pending_sync_guard.dart';
 import 'package:calon_mantoe/features/sync/application/sync_providers.dart';
+import 'package:calon_mantoe/features/sync/domain/entities/sync_state.dart';
+import 'package:calon_mantoe/features/sync/presentation/sync_panel.dart';
+import 'package:calon_mantoe/features/sync/presentation/sync_status_indicator.dart';
 import 'package:calon_mantoe/features/stock/application/stock_providers.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';

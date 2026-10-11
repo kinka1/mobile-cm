@@ -52,6 +52,8 @@ class SettingsScreen extends ConsumerWidget {
                       ),
                       const SizedBox(height: 18),
                       const _PrinterHelpCard(),
+                      const SizedBox(height: 18),
+                      const _SyncSettingsCard(),
                     ],
                   ),
                 ),

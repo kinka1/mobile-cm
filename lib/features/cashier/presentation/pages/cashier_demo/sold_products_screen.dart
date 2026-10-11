@@ -82,6 +82,7 @@ class _CashSessionHistoryList extends StatelessWidget {
               ),
               status: _sessionStatusLabel(session.status),
               time: _formatTime(session.openedAt),
+              syncState: session.syncState,
               onTap: () => onOpenDetail(session.id),
             ),
         ],

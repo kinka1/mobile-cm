@@ -1,4 +1,5 @@
 import 'package:calon_mantoe/app/theme/app_colors.dart';
+import 'package:calon_mantoe/app/widgets/cashier_modal_frame.dart';
 import 'package:calon_mantoe/core/network/api_exception.dart';
 import 'package:calon_mantoe/features/cashier/application/menu_providers.dart';
 import 'package:calon_mantoe/features/cashier/domain/entities/product_category.dart';
@@ -974,7 +975,7 @@ class _ProductFormDialogState extends ConsumerState<_ProductFormDialog> {
               MediaQuery.viewInsetsOf(context).bottom -
               48,
         ),
-        child: _ProductModalFrame(
+        child: CashierModalFrame(
           child: Form(
             key: _formKey,
             child: SingleChildScrollView(
@@ -1269,7 +1270,7 @@ Future<bool> _showProductConfirmDialog(
       insetPadding: const EdgeInsets.all(24),
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 420),
-        child: _ProductModalFrame(
+        child: CashierModalFrame(
           child: Padding(
             padding: const EdgeInsets.all(28),
             child: Column(
@@ -1348,32 +1349,6 @@ Future<bool> _showProductConfirmDialog(
     ),
   );
   return confirmed ?? false;
-}
-
-/// Bingkai modal putih, menyamai `_CashierModalFrame` di fitur cashier yang
-/// tidak bisa dipakai lintas library karena bersifat privat.
-class _ProductModalFrame extends StatelessWidget {
-  const _ProductModalFrame({required this.child});
-
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) {
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(6),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: .16),
-            blurRadius: 26,
-            offset: const Offset(0, 14),
-          ),
-        ],
-      ),
-      child: child,
-    );
-  }
 }
 
 class _ProductError extends StatelessWidget {

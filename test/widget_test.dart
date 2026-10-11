@@ -53,6 +53,7 @@ import 'package:calon_mantoe/features/stock/domain/entities/stock_transaction.da
 import 'package:calon_mantoe/features/stock/domain/repositories/stock_repository.dart';
 import 'package:calon_mantoe/features/sync/application/sync_providers.dart';
 import 'package:calon_mantoe/features/sync/domain/entities/outbox_entry.dart';
+import 'package:calon_mantoe/features/sync/domain/entities/sync_state.dart';
 import 'package:calon_mantoe/features/sync/domain/entities/sync_status.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
@@ -1360,6 +1361,409 @@ void main() {
     expect(syncController.nudgeCount, 4);
   });
 
+  testWidgets('top bar shows the sync status label', (tester) async {
+    tester.view.physicalSize = const Size(1200, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(
+      _testApp(
+        syncController: _FakeSyncController(
+          status: const SyncStatus(network: NetworkState.offline, pending: 12),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byIcon(Icons.receipt_long_outlined).first);
+    await tester.pumpAndSettle();
+
+    expect(find.text('Offline · 12 menunggu'), findsOneWidget);
+    expect(find.byIcon(Icons.cloud_off_outlined), findsOneWidget);
+  });
+
+  testWidgets('sync indicator shows attention count and opens the panel', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1200, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(
+      _testApp(
+        syncController: _FakeSyncController(
+          status: const SyncStatus(network: NetworkState.online, failed: 2),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byIcon(Icons.receipt_long_outlined).first);
+    await tester.pumpAndSettle();
+
+    expect(find.text('2 perlu perhatian'), findsOneWidget);
+    await tester.tap(find.text('Online · tersinkron'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Sinkronisasi'), findsOneWidget);
+    expect(find.text('Belum pernah tersinkron'), findsOneWidget);
+  });
+
+  testWidgets('sync panel shows the last sync in WIB and pending per type', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1200, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(
+      _testApp(
+        syncController: _FakeSyncController(
+          status: SyncStatus(
+            network: NetworkState.online,
+            pending: 6,
+            lastSyncedAt: DateTime.utc(2026, 10, 11, 7, 5),
+            lastError: 'Server sibuk.',
+            pendingByType: const {
+              SyncEntryType.order: 3,
+              SyncEntryType.cashMovement: 1,
+              SyncEntryType.sessionOpen: 1,
+              SyncEntryType.sessionClose: 1,
+            },
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await _openSyncPanel(tester, 'Online · 6 menunggu');
+
+    expect(
+      find.text('Terakhir tersinkron: Minggu, 11 Okt 2026 14:05 WIB'),
+      findsOneWidget,
+    );
+    expect(find.text('Kendala terakhir: Server sibuk.'), findsOneWidget);
+    expect(find.text('Order'), findsOneWidget);
+    expect(find.text('Uang masuk/keluar'), findsOneWidget);
+    expect(find.text('Sesi kasir'), findsOneWidget);
+    expect(
+      find.descendant(of: find.byType(Dialog), matching: find.text('3')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: find.byType(Dialog), matching: find.text('2')),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('sync panel retries and ignores attention items', (tester) async {
+    tester.view.physicalSize = const Size(1200, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final sync = _FakeSyncController(
+      status: const SyncStatus(network: NetworkState.online, failed: 1),
+      attentionEntries: [_attentionEntry(5)],
+    );
+    await tester.pumpWidget(_testApp(syncController: sync));
+    await tester.pumpAndSettle();
+    await _openSyncPanel(tester, 'Online · tersinkron');
+
+    expect(find.text('Perlu perhatian'), findsOneWidget);
+    expect(find.text('Order T1-261011-0001'), findsOneWidget);
+    expect(find.text('Stok tidak cukup.'), findsOneWidget);
+
+    await tester.tap(find.text('Coba Lagi'));
+    await tester.pumpAndSettle();
+    expect(sync.retriedIds, [5]);
+    expect(sync.attentionCalls, 2);
+
+    await tester.tap(find.text('Abaikan'));
+    await tester.pumpAndSettle();
+    expect(
+      find.text('Data ini tidak akan dikirim ke server. Lanjutkan?'),
+      findsOneWidget,
+    );
+    expect(sync.ignoredIds, isEmpty);
+    await tester.tap(find.text('Lanjutkan'));
+    await tester.pumpAndSettle();
+    expect(sync.ignoredIds, [5]);
+    expect(sync.attentionCalls, 3);
+  });
+
+  testWidgets('ignoring a rejected session open warns about related data', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1200, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final sync = _FakeSyncController(
+      status: const SyncStatus(network: NetworkState.online, failed: 1),
+      attentionEntries: [_attentionEntry(8, type: SyncEntryType.sessionOpen)],
+    );
+    await tester.pumpWidget(_testApp(syncController: sync));
+    await tester.pumpAndSettle();
+    await _openSyncPanel(tester, 'Online · tersinkron');
+    await tester.tap(find.text('Abaikan'));
+    await tester.pumpAndSettle();
+
+    expect(
+      find.text(
+        'Sesi ini beserta data terkait tidak akan dikirim ke server. Lanjutkan?',
+      ),
+      findsOneWidget,
+    );
+    await tester.tap(find.text('Batal').last);
+    await tester.pumpAndSettle();
+    expect(sync.ignoredIds, isEmpty);
+  });
+
+  testWidgets('Cek & Sinkronkan shows the latency', (tester) async {
+    tester.view.physicalSize = const Size(1200, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final sync = _FakeSyncController();
+    await tester.pumpWidget(_testApp(syncController: sync));
+    await tester.pumpAndSettle();
+    await _openSyncPanel(tester, 'Online · tersinkron');
+
+    await tester.tap(find.text('Cek & Sinkronkan'));
+    await tester.pumpAndSettle();
+
+    expect(sync.syncNowTimeouts, hasLength(1));
+    expect(find.text('Server terjangkau · 420 ms'), findsOneWidget);
+  });
+
+  testWidgets('Cek & Sinkronkan reports an unreachable server', (tester) async {
+    tester.view.physicalSize = const Size(1200, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(
+      _testApp(
+        syncController: _FakeSyncController(
+          pingOutcome: const PingOutcome(reachable: false),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await _openSyncPanel(tester, 'Online · tersinkron');
+    await tester.tap(find.text('Cek & Sinkronkan'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Server tidak terjangkau'), findsOneWidget);
+  });
+
+  testWidgets('settings has a sync card that opens the panel', (tester) async {
+    tester.view.physicalSize = const Size(1200, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(_testApp());
+    await tester.pumpAndSettle();
+    await tester.tap(find.byIcon(Icons.settings_outlined).first);
+    // Setting shows a printer spinner that never settles in tests.
+    await tester.pump(const Duration(milliseconds: 500));
+
+    await tester.ensureVisible(find.text('Sinkronisasi'));
+    await tester.pump();
+    await tester.tap(find.text('Sinkronisasi'));
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.text('Cek & Sinkronkan'), findsOneWidget);
+  });
+
+  testWidgets('pending order shows Belum terkirim in history', (tester) async {
+    tester.view.physicalSize = const Size(1200, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(
+      _testApp(
+        orderRepository: _FakeOrderRepository(
+          orders: [
+            _orderWithSyncState('ORD-PENDING', SyncState.pending),
+            _orderWithSyncState('ORD-FAILED', SyncState.failed),
+            _orderWithSyncState('ORD-OK', SyncState.synced),
+            _orderWithSyncState('ORD-IGNORED', SyncState.ignored),
+          ],
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byIcon(Icons.receipt_long_outlined).first);
+    await tester.pumpAndSettle();
+
+    expect(find.text('Belum terkirim'), findsOneWidget);
+    expect(find.text('Perlu perhatian'), findsOneWidget);
+  });
+
+  testWidgets('cash movements mark unsent and rejected rows', (tester) async {
+    tester.view.physicalSize = const Size(1200, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final repository = _FakeCashierSessionRepository(
+      hasOpenSession: true,
+      cashMovements: const [
+        CashMovement(
+          id: 1,
+          cashierSessionId: 7,
+          type: 'cash_in',
+          amount: 1000,
+          syncState: SyncState.pending,
+        ),
+        CashMovement(
+          id: 2,
+          cashierSessionId: 7,
+          type: 'cash_out',
+          amount: 2000,
+          syncState: SyncState.failed,
+        ),
+        CashMovement(
+          id: 3,
+          cashierSessionId: 7,
+          type: 'cash_out',
+          amount: 3000,
+        ),
+      ],
+    );
+    await tester.pumpWidget(_testApp(cashierSessionRepository: repository));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byIcon(Icons.account_balance_wallet_outlined).first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Lihat detail uang masuk dan keluar'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Belum terkirim'), findsOneWidget);
+    expect(find.text('Perlu perhatian'), findsOneWidget);
+  });
+
+  testWidgets('cash history marks sessions that are not sent yet', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1200, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final repository = _FakeCashierSessionRepository(
+      hasOpenSession: false,
+      pastSessions: const [
+        CashierSession(
+          id: 9,
+          storeId: 1,
+          employeeId: 3,
+          openingCash: 1000,
+          status: 'closed',
+          openedAt: '2026-07-28T09:00:00.000000Z',
+          employeeName: 'Sari Kasir',
+          syncState: SyncState.pending,
+        ),
+      ],
+    );
+    await tester.pumpWidget(_testApp(cashierSessionRepository: repository));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byIcon(Icons.account_balance_wallet_outlined).first);
+    await tester.pumpAndSettle();
+
+    expect(find.text('Belum terkirim'), findsOneWidget);
+  });
+
+  testWidgets('closing cashier with pending data warns', (tester) async {
+    tester.view.physicalSize = const Size(1200, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final sync = _FakeSyncController(
+      status: const SyncStatus(network: NetworkState.online, pending: 3),
+    );
+    await tester.pumpWidget(_testApp(syncController: sync));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byIcon(Icons.account_balance_wallet_outlined).first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Tutup Kasir'));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Jumlah Uang Aktual'),
+      '550000',
+    );
+    await tester.tap(
+      find.descendant(of: find.byType(Dialog), matching: find.text('Simpan')),
+    );
+    await tester.pumpAndSettle();
+
+    expect(
+      find.text(
+        '3 data belum terkirim. Data akan dikirim otomatis saat jaringan tersedia.',
+      ),
+      findsOneWidget,
+    );
+    expect(find.text('Kasir berhasil ditutup.'), findsNothing);
+  });
+
+  testWidgets('closing cashier with nothing pending confirms plainly', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1200, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(_testApp());
+    await tester.pumpAndSettle();
+    await tester.tap(find.byIcon(Icons.account_balance_wallet_outlined).first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Tutup Kasir'));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Jumlah Uang Aktual'),
+      '550000',
+    );
+    await tester.tap(
+      find.descendant(of: find.byType(Dialog), matching: find.text('Simpan')),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Kasir berhasil ditutup.'), findsOneWidget);
+  });
+
+  test('closing the cashier syncs for 10 seconds before closing', () async {
+    final syncController = _FakeSyncController(
+      status: const SyncStatus(network: NetworkState.online, pending: 2),
+    );
+    final repository = _FakeCashierSessionRepository(hasOpenSession: true);
+    final container = ProviderContainer(
+      overrides: [
+        authControllerProvider.overrideWith(
+          () => _FakeAuthController(authenticated: true),
+        ),
+        authRepositoryProvider.overrideWith((ref) => _FakeAuthRepository()),
+        cashierSessionRepositoryProvider.overrideWith((ref) => repository),
+        syncControllerProvider.overrideWith(() => syncController),
+      ],
+    );
+    addTearDown(container.dispose);
+    await container.read(authControllerProvider.future);
+    await container.read(currentCashierSessionProvider.future);
+
+    final queued = await container
+        .read(currentCashierSessionProvider.notifier)
+        .closeSession(closingCash: 550000);
+
+    expect(syncController.syncNowTimeouts, [const Duration(seconds: 10)]);
+    expect(queued, 2);
+  });
+
   test('opening the cashier never waits for the store list', () async {
     final repository = _FakeCashierSessionRepository(hasOpenSession: false);
     final container = ProviderContainer(
@@ -2232,6 +2636,9 @@ class _FakeCartRepository implements CartRepository {
 }
 
 class _FakeOrderRepository implements OrderRepository {
+  _FakeOrderRepository({this.orders = _fakeOrders});
+
+  final List<PosOrder> orders;
   PlaceOrderRequest? lastPlaced;
 
   @override
@@ -2279,12 +2686,12 @@ class _FakeOrderRepository implements OrderRepository {
 
   @override
   Future<List<PosOrder>> getOrders({required int storeId}) async {
-    return _fakeOrders;
+    return orders;
   }
 
   @override
   Future<PosOrder> getOrderDetail({required int orderId}) async {
-    return _fakeOrders.firstWhere((order) => order.id == orderId);
+    return orders.firstWhere((order) => order.id == orderId);
   }
 }
 
@@ -2613,6 +3020,52 @@ const _fakeProducts = [
     priceAmount: 10000,
   ),
 ];
+
+/// Goes to Riwayat, whose top bar carries the sync indicator, and taps it.
+Future<void> _openSyncPanel(WidgetTester tester, String label) async {
+  await tester.tap(find.byIcon(Icons.receipt_long_outlined).first);
+  await tester.pumpAndSettle();
+  await tester.tap(find.text(label));
+  await tester.pumpAndSettle();
+}
+
+OutboxEntry _attentionEntry(
+  int id, {
+  SyncEntryType type = SyncEntryType.order,
+}) {
+  return OutboxEntry(
+    id: id,
+    type: type,
+    entityLocalId: 'entity-$id',
+    sessionLocalId: 'session-1',
+    storeId: 1,
+    payload: type == SyncEntryType.order
+        ? const {'client_order_number': 'T1-261011-0001'}
+        : const {},
+    state: OutboxState.failed,
+    attempts: 1,
+    createdAt: DateTime.utc(2026, 10, 11, 7),
+    lastErrorCode: 'rejected',
+    lastError: 'Stok tidak cukup.',
+  );
+}
+
+PosOrder _orderWithSyncState(String number, SyncState syncState) {
+  return PosOrder(
+    id: number.hashCode,
+    orderNumber: number,
+    subtotal: 22000,
+    discount: 0,
+    totalAmount: 22000,
+    paymentMethod: 'cash',
+    paymentStatus: 'paid',
+    orderStatus: 'preparing',
+    cashierSessionId: 7,
+    createdAt: '2026-07-29T10:00:00.000000Z',
+    details: const [],
+    syncState: syncState,
+  );
+}
 
 const _fakeOrders = [
   PosOrder(

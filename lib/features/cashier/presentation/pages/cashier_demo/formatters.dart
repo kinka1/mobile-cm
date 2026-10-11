@@ -48,51 +48,19 @@ String _formatQuantity(num value) {
 }
 
 String _formatTime(String? source) {
-  final date = _parseWibDate(source);
-  if (date == null) return '-';
-  return '${date.hour.toString().padLeft(2, '0')}:${date.minute.toString().padLeft(2, '0')}';
+  final date = parseWibDate(source);
+  return date == null ? '-' : formatWibTime(date);
 }
 
 String _formatDateTime(String? source) {
-  final date = _parseWibDate(source);
-  if (date == null) return '-';
-  return '${_formatDate(date)} ${_formatTime(source)} WIB';
-}
-
-String _formatDate(DateTime date) {
-  const days = ['Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu', 'Minggu'];
-  const months = [
-    'Jan',
-    'Feb',
-    'Mar',
-    'Apr',
-    'Mei',
-    'Jun',
-    'Jul',
-    'Agu',
-    'Sep',
-    'Okt',
-    'Nov',
-    'Des',
-  ];
-  return '${days[date.weekday - 1]}, ${date.day} ${months[date.month - 1]} ${date.year}';
+  final date = parseWibDate(source);
+  return date == null ? '-' : formatWibDateTime(date);
 }
 
 String _dateKey(String? source) {
-  final date = _parseWibDate(source);
+  final date = parseWibDate(source);
   if (date == null) return 'Tanggal tidak tersedia';
-  return _formatDate(date);
-}
-
-DateTime? _parseWibDate(String? source) {
-  final text = source?.trim();
-  if (text == null || text.isEmpty) return null;
-  final date = DateTime.tryParse(text);
-  if (date == null) return null;
-  final hasExplicitTimezone =
-      text.endsWith('Z') || RegExp(r'[+-]\d\d:?\d\d$').hasMatch(text);
-  if (!hasExplicitTimezone) return date;
-  return date.toUtc().add(const Duration(hours: 7));
+  return formatWibDate(date);
 }
 
 String _paymentLabel(String method) {

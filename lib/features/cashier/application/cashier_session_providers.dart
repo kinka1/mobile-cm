@@ -86,6 +86,8 @@ final cashMovementsProvider = FutureProvider.family<List<CashMovement>, int>((
 });
 
 class CurrentCashierSessionController extends AsyncNotifier<CashierSession?> {
+  static const _closeSyncTimeout = Duration(seconds: 10);
+
   @override
   Future<CashierSession?> build() async {
     final auth = ref
@@ -161,7 +163,10 @@ class CurrentCashierSessionController extends AsyncNotifier<CashierSession?> {
     }
   }
 
-  Future<void> closeSession({
+  /// Tries to send the queue for [_closeSyncTimeout], closes the session
+  /// locally, and returns how many entries were still waiting before the
+  /// close itself was queued.
+  Future<int> closeSession({
     required double closingCash,
     String? closingNotes,
   }) async {
@@ -180,6 +185,9 @@ class CurrentCashierSessionController extends AsyncNotifier<CashierSession?> {
       'closing cashier sessionId=${session.id} closingCash=$closingCash',
     );
     try {
+      final sync = ref.read(syncControllerProvider.notifier);
+      await sync.syncNow(timeout: _closeSyncTimeout);
+      final queued = ref.read(syncControllerProvider).pending;
       final closedSession = await ref
           .read(cashierSessionRepositoryProvider)
           .closeSession(
@@ -192,7 +200,8 @@ class CurrentCashierSessionController extends AsyncNotifier<CashierSession?> {
         'SESSION',
         'close cashier success sessionId=${closedSession.id} status=${closedSession.status}',
       );
-      unawaited(ref.read(syncControllerProvider.notifier).nudge());
+      unawaited(sync.nudge());
+      return queued;
     } catch (error) {
       AppLogger.error('SESSION', 'close cashier failed', error);
       rethrow;

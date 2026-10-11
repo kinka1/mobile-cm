@@ -292,6 +292,32 @@ class _PrinterHelpCard extends StatelessWidget {
   }
 }
 
+/// Card in Setting that shows the sync status and opens the sync panel.
+class _SyncSettingsCard extends ConsumerWidget {
+  const _SyncSettingsCard();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final status = ref.watch(syncControllerProvider);
+    return InkWell(
+      onTap: () => showSyncPanel(context),
+      borderRadius: BorderRadius.circular(12),
+      child: _SettingsCard(
+        title: 'Sinkronisasi',
+        icon: Icons.sync,
+        trailing: const Icon(Icons.chevron_right, color: AppColors.muted),
+        child: Text(
+          status.label,
+          style: const TextStyle(
+            color: AppColors.ink,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _SettingsCard extends StatelessWidget {
   const _SettingsCard({
     required this.title,

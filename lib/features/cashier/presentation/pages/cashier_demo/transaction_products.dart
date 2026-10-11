@@ -501,7 +501,7 @@ Future<String?> _showManualDescriptionDialog(BuildContext context) async {
                 MediaQuery.viewInsetsOf(context).bottom -
                 48,
           ),
-          child: _CashierModalFrame(
+          child: CashierModalFrame(
             child: Form(
               key: formKey,
               child: SingleChildScrollView(

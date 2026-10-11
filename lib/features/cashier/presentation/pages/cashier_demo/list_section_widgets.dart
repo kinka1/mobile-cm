@@ -44,6 +44,7 @@ class _TransactionTile extends StatelessWidget {
     required this.method,
     required this.amount,
     required this.time,
+    this.syncState = SyncState.synced,
   });
 
   final VoidCallback onTap;
@@ -51,6 +52,7 @@ class _TransactionTile extends StatelessWidget {
   final String method;
   final String amount;
   final String time;
+  final SyncState syncState;
 
   @override
   Widget build(BuildContext context) {
@@ -59,7 +61,10 @@ class _TransactionTile extends StatelessWidget {
       contentPadding: const EdgeInsets.symmetric(horizontal: 28, vertical: 12),
       leading: const Icon(Icons.receipt_long_outlined, color: AppColors.ink),
       title: Text(code, style: _Styles.heading),
-      subtitle: Text(method, style: const TextStyle(color: AppColors.ink)),
+      subtitle: _WithSyncMarker(
+        syncState: syncState,
+        child: Text(method, style: const TextStyle(color: AppColors.ink)),
+      ),
       trailing: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -85,12 +90,14 @@ class _CashHistoryTile extends StatelessWidget {
     required this.status,
     required this.time,
     this.onTap,
+    this.syncState = SyncState.synced,
   });
 
   final String name;
   final String status;
   final String time;
   final VoidCallback? onTap;
+  final SyncState syncState;
 
   @override
   Widget build(BuildContext context) {
@@ -99,7 +106,10 @@ class _CashHistoryTile extends StatelessWidget {
       contentPadding: const EdgeInsets.symmetric(horizontal: 188, vertical: 14),
       leading: const Icon(Icons.badge_outlined),
       title: Text(name, style: _Styles.heading),
-      subtitle: Text(status, style: const TextStyle(color: AppColors.muted)),
+      subtitle: _WithSyncMarker(
+        syncState: syncState,
+        child: Text(status, style: const TextStyle(color: AppColors.muted)),
+      ),
       trailing: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -108,6 +118,52 @@ class _CashHistoryTile extends StatelessWidget {
           const Icon(Icons.chevron_right),
         ],
       ),
+    );
+  }
+}
+
+/// Marks data that has not reached the server: "Belum terkirim" while it
+/// waits, "Perlu perhatian" when the server rejected it. Synced and ignored
+/// data carry no marker.
+class _SyncMarker extends StatelessWidget {
+  const _SyncMarker({required this.syncState});
+
+  final SyncState syncState;
+
+  @override
+  Widget build(BuildContext context) {
+    final (label, color) = switch (syncState) {
+      SyncState.pending => ('Belum terkirim', AppColors.muted),
+      SyncState.failed => ('Perlu perhatian', AppColors.red),
+      SyncState.synced || SyncState.ignored => (null, AppColors.muted),
+    };
+    if (label == null) return const SizedBox.shrink();
+    return Text(
+      label,
+      style: TextStyle(color: color, fontSize: 12, fontWeight: FontWeight.w700),
+    );
+  }
+}
+
+/// [child] with the sync marker for [syncState] under it, when there is one.
+class _WithSyncMarker extends StatelessWidget {
+  const _WithSyncMarker({required this.syncState, required this.child});
+
+  final SyncState syncState;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    if (syncState == SyncState.synced || syncState == SyncState.ignored) {
+      return child;
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        child,
+        const SizedBox(height: 2),
+        _SyncMarker(syncState: syncState),
+      ],
     );
   }
 }

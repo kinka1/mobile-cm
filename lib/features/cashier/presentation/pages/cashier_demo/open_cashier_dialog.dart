@@ -23,7 +23,7 @@ void _showOpenCashierDialog(
                   MediaQuery.viewInsetsOf(context).bottom -
                   48,
             ),
-            child: _CashierModalFrame(
+            child: CashierModalFrame(
               child: SingleChildScrollView(
                 padding: const EdgeInsets.all(28),
                 child: Column(
