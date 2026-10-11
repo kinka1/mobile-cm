@@ -191,11 +191,11 @@ class _SearchField extends StatelessWidget {
         textInputAction: TextInputAction.search,
         decoration: InputDecoration(
           hintText: hint,
-          prefixIcon: const Icon(Icons.search, color: Colors.grey),
+          prefixIcon: const Icon(Icons.search, color: AppColors.grey),
           border: InputBorder.none,
           contentPadding: const EdgeInsets.symmetric(vertical: 18),
           hintStyle: const TextStyle(
-            color: Colors.grey,
+            color: AppColors.grey,
             fontWeight: FontWeight.w600,
           ),
         ),

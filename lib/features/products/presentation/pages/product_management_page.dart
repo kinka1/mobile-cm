@@ -483,7 +483,7 @@ class _ProductCard extends StatelessWidget {
         border: Border.all(color: AppColors.line),
         boxShadow: const [
           BoxShadow(
-            color: Color(0x0F000000),
+            color: AppColors.cardShadow,
             blurRadius: 18,
             offset: Offset(0, 8),
           ),

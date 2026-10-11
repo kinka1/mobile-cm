@@ -229,7 +229,7 @@ class _ManualProductTabs extends StatelessWidget {
       height: 46,
       padding: const EdgeInsets.all(4),
       decoration: BoxDecoration(
-        color: const Color(0xFFE7E9EE),
+        color: AppColors.tabsTrack,
         borderRadius: BorderRadius.circular(6),
       ),
       child: Row(
@@ -285,7 +285,7 @@ class _ManualProductPad extends StatelessWidget {
   Widget build(BuildContext context) {
     final hasAmount = amount > 0;
     return Container(
-      color: const Color(0xFFF4F5F8),
+      color: AppColors.keypadSurface,
       child: Padding(
         padding: const EdgeInsets.fromLTRB(24, 18, 24, 24),
         child: Column(
@@ -299,7 +299,7 @@ class _ManualProductPad extends StatelessWidget {
                 border: Border.all(color: AppColors.line),
                 boxShadow: const [
                   BoxShadow(
-                    color: Color(0x0F000000),
+                    color: AppColors.cardShadow,
                     blurRadius: 18,
                     offset: Offset(0, 8),
                   ),
@@ -349,7 +349,7 @@ class _ManualProductPad extends StatelessWidget {
                             onTap: onAdd,
                             backgroundColor: hasAmount
                                 ? AppColors.red
-                                : const Color(0xFFE8EAF0),
+                                : AppColors.keypadKey,
                             borderColor: hasAmount
                                 ? AppColors.red
                                 : AppColors.line,
@@ -432,7 +432,7 @@ class _ManualKey extends StatelessWidget {
   const _ManualKey({
     required this.child,
     required this.onTap,
-    this.backgroundColor = const Color(0xFFE8EAF0),
+    this.backgroundColor = AppColors.keypadKey,
     this.borderColor = AppColors.line,
   });
 
@@ -450,14 +450,14 @@ class _ManualKey extends StatelessWidget {
         duration: const Duration(milliseconds: 140),
         alignment: Alignment.center,
         decoration: BoxDecoration(
-          color: onTap == null ? const Color(0xFFE8EAF0) : backgroundColor,
+          color: onTap == null ? AppColors.keypadKey : backgroundColor,
           borderRadius: BorderRadius.circular(14),
           border: Border.all(color: borderColor),
           boxShadow: onTap == null
               ? const []
               : const [
                   BoxShadow(
-                    color: Color(0x0A000000),
+                    color: AppColors.keyShadow,
                     blurRadius: 10,
                     offset: Offset(0, 4),
                   ),
