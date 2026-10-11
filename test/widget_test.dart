@@ -1427,6 +1427,39 @@ void main() {
     expect(find.text('-Rp150.000'), findsOneWidget);
   });
 
+  test('paying a saved cart clears the selection and active items', () async {
+    final orderRepository = _FakeOrderRepository();
+    final container = ProviderContainer(
+      overrides: [
+        authControllerProvider.overrideWith(
+          () => _FakeAuthController(authenticated: true),
+        ),
+        cashierSessionRepositoryProvider.overrideWith(
+          (ref) => _FakeCashierSessionRepository(hasOpenSession: true),
+        ),
+        cartRepositoryProvider.overrideWith((ref) => _FakeCartRepository()),
+        orderRepositoryProvider.overrideWith((ref) => orderRepository),
+      ],
+    );
+    addTearDown(container.dispose);
+    await container.read(authControllerProvider.future);
+    await container.read(currentCashierSessionProvider.future);
+    final controller = container.read(cartControllerProvider.notifier);
+    await controller.createCart('Meja 5');
+    await controller.createCart('Meja 4');
+    final paidCartId = container.read(cartControllerProvider).selectedCartId;
+    await controller.addProduct(_fakeProducts.first);
+
+    await controller.checkout(paymentMethod: 'qris', amountPaid: 0);
+
+    expect(orderRepository.lastPlaced!.savedCartId, paidCartId);
+    final cart = container.read(cartControllerProvider);
+    expect(cart.carts.map((c) => c.name), ['Meja 5']);
+    expect(cart.selectedCartId, isNull);
+    expect(cart.items, isEmpty);
+    expect(cart.isCheckingOut, isFalse);
+  });
+
   test('cart load failure clears the loading flag', () async {
     final cartRepository = _FakeCartRepository()
       ..getCartsError = const ApiException(

@@ -369,8 +369,11 @@ class CartController extends Notifier<CartState> {
     }
 
     state = state.copyWith(isCheckingOut: true);
+    final storeId = _storeId;
+    final cartId = state.selectedCartId;
+    final int sessionId;
+    final PosOrder order;
     try {
-      final storeId = _storeId;
       final session = ref.read(currentCashierSessionProvider).value;
       final employeeId = ref
           .read(authControllerProvider)
@@ -383,19 +386,19 @@ class CartController extends Notifier<CartState> {
       if (employeeId == null) {
         throw const ApiException('Akun ini belum terhubung dengan karyawan.');
       }
+      sessionId = session.id;
 
-      final cartId = state.selectedCartId;
       AppLogger.info(
         'CHECKOUT',
         'place order storeId=$storeId cartId=$cartId method=$paymentMethod total=${state.totalAmount} discount=$discount paid=$amountPaid items=${state.items.map((item) => '${item.type}:${item.displayName}x${item.quantity}').join(',')}',
       );
-      final order = await ref
+      order = await ref
           .read(orderRepositoryProvider)
           .placeOrder(
             PlaceOrderRequest(
               storeId: storeId,
               employeeId: employeeId,
-              sessionId: session.id,
+              sessionId: sessionId,
               orderType: orderType,
               paymentMethod: paymentMethod,
               discount: discount,
@@ -406,28 +409,27 @@ class CartController extends Notifier<CartState> {
               savedCartId: cartId,
             ),
           );
-      AppLogger.info('CHECKOUT', 'order saved id=${order.id}, clearing cart');
-      _loadedStoreId = storeId;
-      final carts = state.carts.where((cart) => cart.id != cartId).toList();
-      final selected = cartId == null || carts.isEmpty ? null : carts.first;
-      _deletedItemIds.clear();
-      state = state.copyWith(
-        carts: carts,
-        selectedCartId: selected?.id,
-        clearSelectedCart: selected == null,
-        items: selected?.items ?? const [],
-        isCheckingOut: false,
-      );
-      ref.invalidate(posOrdersProvider);
-      ref.invalidate(cashierSessionSummaryProvider(session.id));
-      ref.invalidate(cashierSessionOrdersProvider(session.id));
-      ref.invalidate(cashierSessionPrintSummaryProvider(session.id));
-      return order;
     } catch (error) {
       AppLogger.error('CHECKOUT', 'order failed', error);
       state = state.copyWith(isCheckingOut: false);
       rethrow;
     }
+
+    // The order is committed and queued: nothing below may report failure.
+    AppLogger.info('CHECKOUT', 'order saved id=${order.id}, clearing cart');
+    _loadedStoreId = storeId;
+    _deletedItemIds.clear();
+    state = state.copyWith(
+      carts: state.carts.where((cart) => cart.id != cartId).toList(),
+      clearSelectedCart: true,
+      items: const [],
+      isCheckingOut: false,
+    );
+    ref.invalidate(posOrdersProvider);
+    ref.invalidate(cashierSessionSummaryProvider(sessionId));
+    ref.invalidate(cashierSessionOrdersProvider(sessionId));
+    ref.invalidate(cashierSessionPrintSummaryProvider(sessionId));
+    return order;
   }
 
   Future<PosOrder> checkoutCash() {
