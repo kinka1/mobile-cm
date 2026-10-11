@@ -1382,6 +1382,60 @@ void main() {
     expect(find.byIcon(Icons.cloud_off_outlined), findsOneWidget);
   });
 
+  testWidgets('transaction screen shows the sync status label', (tester) async {
+    tester.view.physicalSize = const Size(1200, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(
+      _testApp(
+        syncController: _FakeSyncController(
+          status: const SyncStatus(network: NetworkState.offline, pending: 12),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Offline · 12 menunggu'), findsOneWidget);
+  });
+
+  testWidgets('phone transaction screen shows the sync status icon', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(420, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(
+      _testApp(
+        syncController: _FakeSyncController(
+          status: const SyncStatus(network: NetworkState.offline, pending: 12),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.byIcon(Icons.cloud_off_outlined), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('opening the cashier builds the sync controller', (tester) async {
+    tester.view.physicalSize = const Size(1200, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final sync = _FakeSyncController();
+    await tester.pumpWidget(_testApp(syncController: sync));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byIcon(Icons.inventory_2_outlined).first);
+    await tester.pumpAndSettle();
+
+    expect(sync.buildCount, 1);
+  });
+
   testWidgets('sync indicator shows attention count and opens the panel', (
     tester,
   ) async {
@@ -2715,8 +2769,14 @@ class _FakeSyncController extends SyncController {
   final ignoredIds = <int>[];
   int attentionCalls = 0;
 
+  /// Counts how often the notifier was built.
+  int buildCount = 0;
+
   @override
-  SyncStatus build() => status;
+  SyncStatus build() {
+    buildCount++;
+    return status;
+  }
 
   @override
   Future<void> nudge() async {

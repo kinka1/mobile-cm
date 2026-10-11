@@ -5,6 +5,7 @@ import 'package:calon_mantoe/features/cashier/application/menu_providers.dart';
 import 'package:calon_mantoe/features/cashier/domain/entities/product_category.dart';
 import 'package:calon_mantoe/features/products/application/menu_product_providers.dart';
 import 'package:calon_mantoe/features/products/domain/entities/menu_product.dart';
+import 'package:calon_mantoe/features/sync/presentation/sync_status_indicator.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -259,6 +260,7 @@ class _ProductTopBar extends StatelessWidget {
                     style: _productTitleStyle,
                   ),
                 ),
+                const SyncStatusIndicator(),
                 if (!showDeleted) ...[
                   IconButton(
                     onPressed: onOpenDeleted,

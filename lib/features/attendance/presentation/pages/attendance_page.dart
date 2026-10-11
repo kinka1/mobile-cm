@@ -1,6 +1,7 @@
 import 'package:calon_mantoe/app/theme/app_colors.dart';
 import 'package:calon_mantoe/features/attendance/application/attendance_providers.dart';
 import 'package:calon_mantoe/features/attendance/domain/entities/attendance.dart';
+import 'package:calon_mantoe/features/sync/presentation/sync_status_indicator.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -402,6 +403,8 @@ class _AttendanceTopBar extends StatelessWidget {
                 fontWeight: FontWeight.w900,
               ),
             ),
+            const Spacer(),
+            const SyncStatusIndicator(),
           ],
         ),
       ),

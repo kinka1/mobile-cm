@@ -35,44 +35,45 @@ class SyncStatusIndicator extends ConsumerWidget {
           borderRadius: BorderRadius.circular(8),
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(icon, size: 20, color: color),
-                if (!compact) ...[
-                  const SizedBox(width: 6),
-                  Flexible(
-                    child: Text(
+            // Scales down instead of overflowing when a bar leaves little room.
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(icon, size: 20, color: color),
+                  if (!compact) ...[
+                    const SizedBox(width: 6),
+                    Text(
                       status.label,
                       maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
                       style: TextStyle(
                         color: color,
                         fontWeight: FontWeight.w700,
                       ),
                     ),
-                  ),
-                ],
-                if (attention != null) ...[
-                  const SizedBox(width: 10),
-                  const Icon(
-                    Icons.error_outline,
-                    size: 20,
-                    color: AppColors.red,
-                  ),
-                  if (!compact) ...[
-                    const SizedBox(width: 6),
-                    Text(
-                      attention,
-                      maxLines: 1,
-                      style: const TextStyle(
-                        color: AppColors.red,
-                        fontWeight: FontWeight.w700,
-                      ),
+                  ],
+                  if (attention != null) ...[
+                    const SizedBox(width: 10),
+                    const Icon(
+                      Icons.error_outline,
+                      size: 20,
+                      color: AppColors.red,
                     ),
+                    if (!compact) ...[
+                      const SizedBox(width: 6),
+                      Text(
+                        attention,
+                        maxLines: 1,
+                        style: const TextStyle(
+                          color: AppColors.red,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ],
                   ],
                 ],
-              ],
+              ),
             ),
           ),
         ),

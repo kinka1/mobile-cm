@@ -415,6 +415,8 @@ class _StockTopBar extends StatelessWidget {
                 fontWeight: FontWeight.w900,
               ),
             ),
+            const Spacer(),
+            const SyncStatusIndicator(),
           ],
         ),
       ),

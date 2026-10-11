@@ -2,6 +2,7 @@ import 'package:calon_mantoe/app/theme/app_colors.dart';
 import 'package:calon_mantoe/features/cashier/application/menu_providers.dart';
 import 'package:calon_mantoe/features/stock/application/stock_providers.dart';
 import 'package:calon_mantoe/features/stock/domain/entities/stock_item.dart';
+import 'package:calon_mantoe/features/sync/presentation/sync_status_indicator.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 

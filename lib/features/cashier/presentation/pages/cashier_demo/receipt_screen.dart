@@ -216,6 +216,7 @@ class _ReceiptTopBar extends StatelessWidget {
             const SizedBox(width: 8),
             Text('Struk Pembayaran', style: _Styles.title),
             const Spacer(),
+            const SyncStatusIndicator(),
             InkWell(
               onTap: onConnect,
               borderRadius: BorderRadius.circular(999),

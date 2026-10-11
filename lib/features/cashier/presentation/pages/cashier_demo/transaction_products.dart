@@ -32,8 +32,12 @@ class TransactionScreen extends ConsumerWidget {
     final mediaQuery = MediaQuery.of(context);
     final availableHeight =
         mediaQuery.size.height - mediaQuery.padding.vertical;
-    final productPane = _ProductPane(onOpen: onOpen);
-    final cartPane = _CartPane(onOpen: onOpen, onPay: onPay);
+    final productPane = _ProductPane(onOpen: onOpen, showSyncStatus: !wide);
+    final cartPane = _CartPane(
+      onOpen: onOpen,
+      onPay: onPay,
+      showSyncStatus: wide,
+    );
 
     return SafeArea(
       child: RefreshIndicator(
@@ -66,9 +70,10 @@ class TransactionScreen extends ConsumerWidget {
 }
 
 class _ProductPane extends ConsumerStatefulWidget {
-  const _ProductPane({required this.onOpen});
+  const _ProductPane({required this.onOpen, required this.showSyncStatus});
 
   final ValueChanged<CashierScreen> onOpen;
+  final bool showSyncStatus;
 
   @override
   ConsumerState<_ProductPane> createState() => _ProductPaneState();
@@ -107,7 +112,9 @@ class _ProductPaneState extends ConsumerState<_ProductPane> {
                 size: 42,
               ),
               const SizedBox(width: 12),
-              _TwoLineTitle(title: userName, subtitle: 'Kasir'),
+              Flexible(
+                child: _TwoLineTitle(title: userName, subtitle: 'Kasir'),
+              ),
               const SizedBox(width: 24),
               Expanded(
                 child: _SearchField(
@@ -117,6 +124,7 @@ class _ProductPaneState extends ConsumerState<_ProductPane> {
                 ),
               ),
               const SizedBox(width: 18),
+              if (widget.showSyncStatus) const SyncStatusIndicator(),
               IconButton(
                 onPressed: () {},
                 icon: const Icon(Icons.qr_code_scanner),

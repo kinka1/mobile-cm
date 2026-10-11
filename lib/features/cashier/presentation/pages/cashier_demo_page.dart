@@ -70,6 +70,14 @@ class _CashierDemoPageState extends ConsumerState<CashierDemoPage> {
   int? _selectedOrderId;
   PosOrder? _receiptOrder;
 
+  @override
+  void initState() {
+    super.initState();
+    // Build the sync controller as soon as the cashier opens, so the startup
+    // sync and its timer do not depend on which screen is visible.
+    ref.read(syncControllerProvider);
+  }
+
   void _open(CashierScreen screen) {
     setState(() => _screen = screen);
   }
