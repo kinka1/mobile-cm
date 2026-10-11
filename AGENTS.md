@@ -137,7 +137,6 @@ Each feature under `lib/features/<feature>/` (`auth`, `cashier`, `products`, `st
 - Some logic still sits in widgets:
   - payment totals, discount and change in `payment_screen.dart`;
   - store-switch orchestration in `store_selector.dart`;
-  - the repository call in `cash_movement_dialog.dart`;
   - cash reconciliation in `sold_products_screen.dart`.
   Move it to the application layer when you next touch that code; don't add more.
 - `.agents/skills/flutter-clean-riverpod-generator` recommends `riverpod_generator`/`build_runner`. Ignore that part of the skill: this file wins.

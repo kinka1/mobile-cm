@@ -34,8 +34,11 @@ abstract class CashierSessionRepository {
 
   Future<CashierSession> openSession({
     required int storeId,
+    required int employeeId,
     required double openingCash,
     String? openingNotes,
+    String? employeeName,
+    String? storeName,
   });
 
   Future<CashierSession> closeSession({

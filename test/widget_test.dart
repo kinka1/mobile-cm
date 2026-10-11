@@ -1782,8 +1782,11 @@ class _FakeCashierSessionRepository implements CashierSessionRepository {
   @override
   Future<CashierSession> openSession({
     required int storeId,
+    required int employeeId,
     required double openingCash,
     String? openingNotes,
+    String? employeeName,
+    String? storeName,
   }) async {
     final error = openSessionError;
     if (error != null) throw error;

@@ -142,23 +142,15 @@ void _showCashDialog(
                                     try {
                                       await ref
                                           .read(
-                                            cashierSessionRepositoryProvider,
+                                            currentCashierSessionProvider
+                                                .notifier,
                                           )
                                           .addCashMovement(
-                                            sessionId: session.id,
                                             type: type,
                                             amount: amount,
                                             category: categoryController.text,
                                             description: noteController.text,
                                           );
-                                      ref.invalidate(
-                                        cashierSessionSummaryProvider(
-                                          session.id,
-                                        ),
-                                      );
-                                      ref.invalidate(
-                                        cashMovementsProvider(session.id),
-                                      );
                                       if (dialogContext.mounted) {
                                         Navigator.of(dialogContext).pop();
                                       }

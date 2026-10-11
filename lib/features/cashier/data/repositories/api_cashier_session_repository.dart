@@ -12,14 +12,12 @@ import 'package:calon_mantoe/features/cashier/domain/entities/cashier_session.da
 import 'package:calon_mantoe/features/cashier/domain/entities/cashier_session_print_summary.dart';
 import 'package:calon_mantoe/features/cashier/domain/entities/cashier_session_summary.dart';
 import 'package:calon_mantoe/features/cashier/domain/entities/pos_order.dart';
-import 'package:calon_mantoe/features/cashier/domain/repositories/cashier_session_repository.dart';
 
-class ApiCashierSessionRepository implements CashierSessionRepository {
+class ApiCashierSessionRepository {
   const ApiCashierSessionRepository(this._apiClient);
 
   final ApiClient _apiClient;
 
-  @override
   Future<CashierSession?> getCurrentSession({required int storeId}) async {
     final responseJson = await _apiClient.getJson(
       '/pos/cashier-sessions/current',
@@ -35,7 +33,6 @@ class ApiCashierSessionRepository implements CashierSessionRepository {
     return response.data?.toEntity();
   }
 
-  @override
   Future<List<CashierSession>> getSessions({
     required int storeId,
     String? status,
@@ -57,7 +54,6 @@ class ApiCashierSessionRepository implements CashierSessionRepository {
     return response.data?.data.map((model) => model.toEntity()).toList() ?? [];
   }
 
-  @override
   Future<CashierSessionSummary> getSummary({required int sessionId}) async {
     final responseJson = await _apiClient.getJson(
       '/pos/cashier-sessions/$sessionId/summary',
@@ -74,7 +70,6 @@ class ApiCashierSessionRepository implements CashierSessionRepository {
     return summary;
   }
 
-  @override
   Future<CashierSessionPrintSummary> getPrintSummary({
     required int sessionId,
   }) async {
@@ -94,7 +89,6 @@ class ApiCashierSessionRepository implements CashierSessionRepository {
     return printSummary;
   }
 
-  @override
   Future<List<PosOrder>> getOrders({
     required int sessionId,
     int perPage = 100,
@@ -111,7 +105,6 @@ class ApiCashierSessionRepository implements CashierSessionRepository {
     return response.data?.data.map((model) => model.toEntity()).toList() ?? [];
   }
 
-  @override
   Future<void> addCashMovement({
     required int sessionId,
     required String type,
@@ -136,7 +129,6 @@ class ApiCashierSessionRepository implements CashierSessionRepository {
     );
   }
 
-  @override
   Future<List<CashMovement>> getCashMovements({
     required int sessionId,
     int perPage = 100,
@@ -153,7 +145,6 @@ class ApiCashierSessionRepository implements CashierSessionRepository {
     return response.data?.data.map((model) => model.toEntity()).toList() ?? [];
   }
 
-  @override
   Future<CashierSession> openSession({
     required int storeId,
     required double openingCash,
@@ -185,7 +176,6 @@ class ApiCashierSessionRepository implements CashierSessionRepository {
     return session;
   }
 
-  @override
   Future<CashierSession> closeSession({
     required int sessionId,
     required double closingCash,

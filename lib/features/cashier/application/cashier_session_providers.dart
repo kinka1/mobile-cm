@@ -1,8 +1,8 @@
+import 'package:calon_mantoe/core/database/database_providers.dart';
 import 'package:calon_mantoe/core/debug/app_logger.dart';
 import 'package:calon_mantoe/core/network/api_exception.dart';
-import 'package:calon_mantoe/core/network/network_providers.dart';
 import 'package:calon_mantoe/features/auth/application/auth_providers.dart';
-import 'package:calon_mantoe/features/cashier/data/repositories/api_cashier_session_repository.dart';
+import 'package:calon_mantoe/features/cashier/data/local/local_cashier_session_repository.dart';
 import 'package:calon_mantoe/features/cashier/domain/entities/cash_movement.dart';
 import 'package:calon_mantoe/features/cashier/domain/entities/cashier_session.dart';
 import 'package:calon_mantoe/features/cashier/domain/entities/cashier_session_print_summary.dart';
@@ -14,7 +14,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 final cashierSessionRepositoryProvider = Provider<CashierSessionRepository>((
   ref,
 ) {
-  return ApiCashierSessionRepository(ref.watch(apiClientProvider));
+  return LocalCashierSessionRepository(
+    ref.watch(localDatabaseProvider),
+    ref.watch(clockProvider),
+  );
 });
 
 final currentCashierSessionProvider =
@@ -121,17 +124,27 @@ class CurrentCashierSessionController extends AsyncNotifier<CashierSession?> {
       throw const ApiException('User belum login.');
     }
 
+    final employeeId = user.employeeId;
+    if (employeeId == null) {
+      AppLogger.error('SESSION', 'open cashier failed: employeeId is null');
+      throw const ApiException('Akun ini belum terhubung dengan karyawan.');
+    }
+
+    final storeId = user.currentStoreId ?? 1;
     AppLogger.info(
       'SESSION',
-      'opening cashier storeId=${user.currentStoreId ?? 1} employeeId=${user.employeeId} openingCash=$openingCash',
+      'opening cashier storeId=$storeId employeeId=${user.employeeId} openingCash=$openingCash',
     );
     try {
       final session = await ref
           .read(cashierSessionRepositoryProvider)
           .openSession(
-            storeId: user.currentStoreId ?? 1,
+            storeId: storeId,
+            employeeId: employeeId,
             openingCash: openingCash,
             openingNotes: openingNotes,
+            employeeName: user.name,
+            storeName: await _storeName(storeId),
           );
       state = AsyncData(session);
       AppLogger.info(
@@ -179,5 +192,40 @@ class CurrentCashierSessionController extends AsyncNotifier<CashierSession?> {
       AppLogger.error('SESSION', 'close cashier failed', error);
       rethrow;
     }
+  }
+
+  Future<void> addCashMovement({
+    required String type,
+    required double amount,
+    String? category,
+    String? description,
+  }) async {
+    final session = state.value;
+    if (session == null) {
+      throw const ApiException('Tidak ada sesi kasir aktif.');
+    }
+    await ref
+        .read(cashierSessionRepositoryProvider)
+        .addCashMovement(
+          sessionId: session.id,
+          type: type,
+          amount: amount,
+          category: category,
+          description: description,
+        );
+    ref.invalidate(cashierSessionSummaryProvider(session.id));
+    ref.invalidate(cashMovementsProvider(session.id));
+  }
+
+  Future<String?> _storeName(int storeId) async {
+    try {
+      final stores = await ref.read(accessibleStoresProvider.future);
+      for (final store in stores) {
+        if (store.id == storeId) return store.name;
+      }
+    } catch (_) {
+      // The store name is optional; offline it may be unavailable.
+    }
+    return null;
   }
 }
