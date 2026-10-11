@@ -96,9 +96,34 @@ class ApiClient {
   Future<Map<String, dynamic>> postJson(
     String path, {
     Map<String, dynamic>? body,
+  }) {
+    return _postJson(path, body: body);
+  }
+
+  /// Same as [postJson], but with its own [receiveTimeout] for this request.
+  Future<Map<String, dynamic>> postJsonWithTimeout(
+    String path, {
+    Object? body,
+    required Duration receiveTimeout,
+  }) {
+    return _postJson(
+      path,
+      body: body,
+      options: Options(receiveTimeout: receiveTimeout),
+    );
+  }
+
+  Future<Map<String, dynamic>> _postJson(
+    String path, {
+    Object? body,
+    Options? options,
   }) async {
     try {
-      final response = await _dio.post<Object?>(path, data: body);
+      final response = await _dio.post<Object?>(
+        path,
+        data: body,
+        options: options,
+      );
       final data = response.data;
       if (data is Map<String, dynamic>) {
         return data;

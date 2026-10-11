@@ -1,0 +1,212 @@
+import 'package:calon_mantoe/core/database/local_database.dart';
+import 'package:calon_mantoe/core/network/api_exception.dart';
+import 'package:calon_mantoe/features/sync/application/sync_engine.dart';
+import 'package:calon_mantoe/features/sync/data/outbox_writer.dart';
+import 'package:calon_mantoe/features/sync/data/sqlite_outbox_repository.dart';
+import 'package:calon_mantoe/features/sync/domain/entities/outbox_entry.dart';
+import 'package:calon_mantoe/features/sync/domain/entities/sync_result.dart';
+import 'package:calon_mantoe/features/sync/domain/repositories/sync_repository.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import 'test_database.dart';
+
+class _FakeSyncRepository implements SyncRepository {
+  _FakeSyncRepository(this.onPush);
+
+  final List<SyncResult> Function(List<OutboxEntry> entries) onPush;
+  final List<List<String>> calls = [];
+
+  @override
+  Future<List<SyncResult>> push({
+    required int storeId,
+    required List<OutboxEntry> entries,
+  }) async {
+    calls.add(entries.map((e) => e.entityLocalId).toList());
+    return onPush(entries);
+  }
+
+  @override
+  Future<Duration> ping() async => Duration.zero;
+}
+
+SyncResult _ok(OutboxEntry e) =>
+    SyncResult(localId: e.entityLocalId, status: SyncResultStatus.ok);
+
+void main() {
+  late LocalDatabase local;
+  late SqliteOutboxRepository outbox;
+  var clock = DateTime.utc(2026, 10, 11, 8);
+  DateTime now() => clock;
+
+  setUp(() async {
+    clock = DateTime.utc(2026, 10, 11, 8);
+    local = await openTestDatabase();
+    outbox = SqliteOutboxRepository(local);
+  });
+
+  tearDown(() async => (await local.database).close());
+
+  Future<void> enqueue(String id) async {
+    final db = await local.database;
+    await db.transaction((txn) async {
+      await OutboxWriter.enqueue(
+        txn,
+        type: SyncEntryType.order,
+        entityLocalId: id,
+        sessionLocalId: 's1',
+        storeId: 1,
+        payload: {'id': id},
+        now: now(),
+      );
+    });
+  }
+
+  Future<List<Map<String, Object?>>> rows() async {
+    final db = await local.database;
+    return db.query('outbox', orderBy: 'id');
+  }
+
+  SyncEngine engineFor(_FakeSyncRepository remote) =>
+      SyncEngine(outbox: outbox, remote: remote, now: now);
+
+  test('engine drains a 45-entry backlog in FIFO batches of 20', () async {
+    for (var i = 0; i < 45; i++) {
+      await enqueue('e${i.toString().padLeft(2, '0')}');
+    }
+    final remote = _FakeSyncRepository((entries) => entries.map(_ok).toList());
+
+    final result = await engineFor(remote).run(storeId: 1);
+
+    expect(remote.calls.map((c) => c.length), [20, 20, 5]);
+    expect(remote.calls.expand((c) => c).toList(), [
+      for (var i = 0; i < 45; i++) 'e${i.toString().padLeft(2, '0')}',
+    ]);
+    expect(result.sent, 45);
+    expect(result.ok, 45);
+    expect(result.rejected, 0);
+    expect(result.networkFailed, isFalse);
+    expect(result.unauthorized, isFalse);
+    expect(result.latency, isNotNull);
+    expect((await outbox.counts(storeId: 1)).pending, 0);
+  });
+
+  test('engine stops and releases the batch on network failure', () async {
+    await enqueue('a');
+    await enqueue('b');
+    final remote = _FakeSyncRepository(
+      (_) => throw const ApiException('Tidak dapat terhubung ke server POS.'),
+    );
+
+    final result = await engineFor(remote).run(storeId: 1);
+
+    expect(result.networkFailed, isTrue);
+    expect(result.unauthorized, isFalse);
+    expect(result.sent, 0);
+    expect(result.latency, isNull);
+    final all = await rows();
+    expect(all.map((r) => r['state']), ['pending', 'pending']);
+    expect(all.map((r) => r['attempts']), [1, 1]);
+  });
+
+  test('engine treats 5xx and 429 as network failure', () async {
+    for (final code in [500, 503, 429]) {
+      final db = await local.database;
+      await db.delete('outbox');
+      await enqueue('a');
+      final remote = _FakeSyncRepository(
+        (_) => throw ApiException('x', statusCode: code),
+      );
+      final result = await engineFor(remote).run(storeId: 1);
+      expect(result.networkFailed, isTrue, reason: '$code');
+      expect(result.unauthorized, isFalse, reason: '$code');
+    }
+  });
+
+  test('engine stops on 401 without dropping entries', () async {
+    await enqueue('a');
+    final remote = _FakeSyncRepository(
+      (_) => throw const ApiException('Sesi', statusCode: 401),
+    );
+
+    final result = await engineFor(remote).run(storeId: 1);
+
+    expect(result.unauthorized, isTrue);
+    expect(result.networkFailed, isFalse);
+    final all = await rows();
+    expect(all, hasLength(1));
+    expect(all.single['state'], 'pending');
+    expect(all.single['attempts'], 1);
+  });
+
+  test('engine keeps entries pending on 4xx without network failure', () async {
+    await enqueue('a');
+    final remote = _FakeSyncRepository(
+      (_) => throw const ApiException('Data tidak valid.', statusCode: 422),
+    );
+
+    final result = await engineFor(remote).run(storeId: 1);
+
+    expect(result.networkFailed, isFalse);
+    expect(result.unauthorized, isFalse);
+    final all = await rows();
+    expect(all.single['state'], 'pending');
+    expect(all.single['attempts'], 1);
+  });
+
+  test('engine treats a non-ApiException error as network failure', () async {
+    await enqueue('a');
+    final remote = _FakeSyncRepository((_) => throw const FormatException('x'));
+
+    final result = await engineFor(remote).run(storeId: 1);
+
+    expect(result.networkFailed, isTrue);
+    final all = await rows();
+    expect(all.single['state'], 'pending');
+    expect(all.single['attempts'], 1);
+  });
+
+  test('engine applies per-entry results', () async {
+    await enqueue('a');
+    await enqueue('b');
+    await enqueue('c');
+    final remote = _FakeSyncRepository(
+      (entries) => [
+        _ok(entries[0]),
+        SyncResult(
+          localId: entries[1].entityLocalId,
+          status: SyncResultStatus.rejected,
+          code: 'product_not_found',
+          message: 'Produk tidak ditemukan.',
+        ),
+        SyncResult(
+          localId: entries[2].entityLocalId,
+          status: SyncResultStatus.retry,
+          code: 'session_unknown',
+        ),
+      ],
+    );
+
+    final result = await engineFor(remote).run(storeId: 1);
+
+    expect(remote.calls, hasLength(1));
+    expect(result.sent, 3);
+    expect(result.ok, 1);
+    expect(result.rejected, 1);
+    expect(result.networkFailed, isFalse);
+    final counts = await outbox.counts(storeId: 1);
+    expect(counts.failed, 1);
+    expect(counts.pending, 1);
+    expect(await outbox.attention(storeId: 1), hasLength(1));
+  });
+
+  test('engine resets entries left in flight by a crash', () async {
+    await enqueue('a');
+    final db = await local.database;
+    await db.update('outbox', {'state': 'in_flight'});
+    final remote = _FakeSyncRepository((entries) => entries.map(_ok).toList());
+
+    final result = await engineFor(remote).run(storeId: 1);
+
+    expect(result.ok, 1);
+  });
+}
