@@ -1,9 +1,13 @@
+import 'package:calon_mantoe/core/database/database_providers.dart';
 import 'package:calon_mantoe/core/debug/app_logger.dart';
+import 'package:calon_mantoe/core/network/api_exception.dart';
 import 'package:calon_mantoe/core/network/network_providers.dart';
 import 'package:calon_mantoe/core/storage/storage_providers.dart';
+import 'package:calon_mantoe/features/auth/data/auth_user_cache.dart';
 import 'package:calon_mantoe/features/auth/data/repositories/api_auth_repository.dart';
 import 'package:calon_mantoe/features/auth/domain/entities/auth_state.dart';
 import 'package:calon_mantoe/features/auth/domain/entities/auth_store.dart';
+import 'package:calon_mantoe/features/auth/domain/entities/auth_user.dart';
 import 'package:calon_mantoe/features/auth/domain/repositories/auth_repository.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -11,6 +15,7 @@ final authRepositoryProvider = Provider<AuthRepository>((ref) {
   return ApiAuthRepository(
     ref.watch(apiClientProvider),
     ref.watch(tokenStorageProvider),
+    AuthUserCache(ref.watch(localDatabaseProvider).kv),
   );
 });
 
@@ -47,9 +52,16 @@ class AuthController extends AsyncNotifier<AuthState> {
       );
       return AuthState.authenticated(user: user, token: token);
     } catch (error) {
-      AppLogger.error('AUTH', 'token validation failed, clearing token', error);
-      await tokenStorage.clearToken();
-      return const AuthState.unauthenticated();
+      if (error is ApiException && error.statusCode == 401) {
+        AppLogger.error('AUTH', 'token rejected, clearing token', error);
+        await tokenStorage.clearToken();
+        return const AuthState.unauthenticated();
+      }
+      // The token may still be good; keep it and open with the last user.
+      AppLogger.error('AUTH', 'could not validate token, trying cache', error);
+      final cached = await ref.read(authRepositoryProvider).cachedUser();
+      if (cached == null) return const AuthState.unauthenticated();
+      return AuthState.authenticated(user: cached, token: token);
     }
   }
 
@@ -98,9 +110,17 @@ class AuthController extends AsyncNotifier<AuthState> {
     }
 
     AppLogger.info('AUTH', 'switch store requested storeId=$storeId');
-    final updatedUser = await ref
-        .read(authRepositoryProvider)
-        .updateCurrentStore(storeId: storeId);
+    final AuthUser updatedUser;
+    try {
+      updatedUser = await ref
+          .read(authRepositoryProvider)
+          .updateCurrentStore(storeId: storeId);
+    } on ApiException catch (error) {
+      if (error.statusCode == null) {
+        throw const ApiException('Ganti toko butuh koneksi internet.');
+      }
+      rethrow;
+    }
     final user = updatedUser.copyWith(username: current.user!.username);
     state = AsyncData(
       AuthState.authenticated(user: user, token: current.token!),

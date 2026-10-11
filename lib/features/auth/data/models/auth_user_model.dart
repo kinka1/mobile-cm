@@ -29,6 +29,27 @@ class AuthUserModel {
     );
   }
 
+  factory AuthUserModel.fromEntity(AuthUser user) {
+    return AuthUserModel(
+      id: user.id,
+      name: user.name,
+      username: user.username,
+      employeeId: user.employeeId,
+      currentStoreId: user.currentStoreId,
+    );
+  }
+
+  /// Uses the same keys as the API, so [AuthUserModel.fromJson] reads it back.
+  Map<String, dynamic> toJson() {
+    return {
+      'id': id,
+      'name': name,
+      'username': username,
+      'employee_id': employeeId,
+      'current_store_id': currentStoreId,
+    };
+  }
+
   AuthUser toEntity() {
     return AuthUser(
       id: id,

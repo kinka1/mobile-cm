@@ -10,6 +10,10 @@ abstract class AuthRepository {
 
   Future<AuthUser> getMe();
 
+  /// The user saved by the last successful login, `/me` or store switch, or
+  /// null when there is none. Lets the app open without a connection.
+  Future<AuthUser?> cachedUser();
+
   Future<List<AuthStore>> getStores();
 
   Future<AuthUser> updateCurrentStore({required int storeId});

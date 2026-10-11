@@ -182,6 +182,8 @@ void showStoreSelectorDialog(BuildContext pageContext, WidgetRef ref) {
 }
 
 Future<void> _switchStore(WidgetRef ref, {required AuthStore store}) async {
+  final blocker = pendingSyncBlocker(ref.read(syncControllerProvider));
+  if (blocker != null) throw ApiException(blocker);
   await ref
       .read(authControllerProvider.notifier)
       .switchStore(storeId: store.id);

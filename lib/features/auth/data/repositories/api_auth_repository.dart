@@ -2,6 +2,7 @@ import 'package:calon_mantoe/core/network/api_client.dart';
 import 'package:calon_mantoe/core/network/api_exception.dart';
 import 'package:calon_mantoe/core/network/api_response.dart';
 import 'package:calon_mantoe/core/storage/token_storage.dart';
+import 'package:calon_mantoe/features/auth/data/auth_user_cache.dart';
 import 'package:calon_mantoe/features/auth/data/models/auth_store_model.dart';
 import 'package:calon_mantoe/features/auth/data/models/auth_user_model.dart';
 import 'package:calon_mantoe/features/auth/data/models/login_result_model.dart';
@@ -11,10 +12,11 @@ import 'package:calon_mantoe/features/auth/domain/entities/login_result.dart';
 import 'package:calon_mantoe/features/auth/domain/repositories/auth_repository.dart';
 
 class ApiAuthRepository implements AuthRepository {
-  const ApiAuthRepository(this._apiClient, this._tokenStorage);
+  const ApiAuthRepository(this._apiClient, this._tokenStorage, this._cache);
 
   final ApiClient _apiClient;
   final TokenStorage _tokenStorage;
+  final AuthUserCache _cache;
 
   @override
   Future<LoginResult> login({
@@ -34,6 +36,7 @@ class ApiAuthRepository implements AuthRepository {
       throw const ApiException('Login gagal.');
     }
     await _tokenStorage.saveToken(result.token);
+    await _cache.save(result.user);
     return result;
   }
 
@@ -48,8 +51,12 @@ class ApiAuthRepository implements AuthRepository {
     if (user == null) {
       throw const ApiException('User tidak ditemukan.');
     }
+    await _cache.save(user);
     return user;
   }
+
+  @override
+  Future<AuthUser?> cachedUser() => _cache.read();
 
   @override
   Future<List<AuthStore>> getStores() async {
@@ -78,6 +85,7 @@ class ApiAuthRepository implements AuthRepository {
     if (user == null) {
       throw const ApiException('Gagal mengganti store.');
     }
+    await _cache.save(user);
     return user;
   }
 
@@ -87,6 +95,7 @@ class ApiAuthRepository implements AuthRepository {
       await _apiClient.postJson('/auth/logout');
     } finally {
       await _tokenStorage.clearToken();
+      await _cache.clear();
     }
   }
 }

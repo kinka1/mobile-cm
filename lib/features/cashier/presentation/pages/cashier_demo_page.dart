@@ -20,6 +20,8 @@ import 'package:calon_mantoe/features/cashier/domain/entities/product.dart';
 import 'package:calon_mantoe/features/cashier/domain/entities/product_category.dart';
 import 'package:calon_mantoe/features/products/presentation/pages/product_management_page.dart';
 import 'package:calon_mantoe/features/stock/presentation/pages/stock_page.dart';
+import 'package:calon_mantoe/features/sync/application/pending_sync_guard.dart';
+import 'package:calon_mantoe/features/sync/application/sync_providers.dart';
 import 'package:calon_mantoe/features/stock/application/stock_providers.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -105,6 +107,13 @@ class _CashierDemoPageState extends ConsumerState<CashierDemoPage> {
           content: Text('Tutup kasir terlebih dahulu sebelum keluar.'),
         ),
       );
+      return;
+    }
+    final blocker = pendingSyncBlocker(ref.read(syncControllerProvider));
+    if (blocker != null) {
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(blocker)));
       return;
     }
     await ref.read(authControllerProvider.notifier).logout();

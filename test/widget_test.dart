@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:calon_mantoe/app/app.dart';
+import 'package:calon_mantoe/core/database/database_providers.dart';
 import 'package:calon_mantoe/core/network/api_client.dart';
 import 'package:calon_mantoe/core/network/api_exception.dart';
 import 'package:calon_mantoe/core/network/network_providers.dart';
@@ -58,6 +59,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+
+import 'offline/test_database.dart';
 
 void main() {
   test('menu response maps product modifiers', () {
@@ -489,6 +492,59 @@ void main() {
 
     expect(find.text('Rekap Kas'), findsOneWidget);
     expect(find.text('Pembayaran'), findsNothing);
+  });
+
+  testWidgets('logout is refused while data is pending', (tester) async {
+    final authRepository = _FakeAuthRepository();
+    await tester.pumpWidget(
+      _testApp(
+        hasOpenSession: false,
+        authRepository: authRepository,
+        syncController: _FakeSyncController(
+          status: const SyncStatus(network: NetworkState.online, pending: 2),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final scaffold = tester.firstState<ScaffoldState>(find.byType(Scaffold));
+    scaffold.openDrawer();
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Keluar'));
+    await tester.pumpAndSettle();
+
+    expect(
+      find.text('Masih ada 2 data belum terkirim. Sinkronkan dulu.'),
+      findsOneWidget,
+    );
+    expect(authRepository.logoutCalls, 0);
+  });
+
+  testWidgets('store switch is refused while data is pending', (tester) async {
+    final authRepository = _FakeAuthRepository();
+    await tester.pumpWidget(
+      _testApp(
+        authRepository: authRepository,
+        syncController: _FakeSyncController(
+          status: const SyncStatus(network: NetworkState.online, pending: 2),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final scaffold = tester.firstState<ScaffoldState>(find.byType(Scaffold));
+    scaffold.openDrawer();
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Ganti Store'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Calon Mantu Cabang'));
+    await tester.pumpAndSettle();
+
+    expect(
+      find.text('Masih ada 2 data belum terkirim. Sinkronkan dulu.'),
+      findsOneWidget,
+    );
+    expect(authRepository.switchedStoreIds, isEmpty);
   });
 
   testWidgets('renders cashier transaction screen', (tester) async {
@@ -1457,6 +1513,7 @@ void main() {
       });
     final container = ProviderContainer(
       overrides: [
+        localDatabaseProvider.overrideWithValue(await openTestDatabase()),
         tokenStorageProvider.overrideWithValue(tokenStorage),
         apiClientProvider.overrideWithValue(
           ApiClient(tokenStorage: tokenStorage, dio: dio),
@@ -1546,13 +1603,16 @@ Widget _testApp({
   StockRepository? stockRepository,
   PrinterController? printerController,
   _FakeSyncController? syncController,
+  _FakeAuthRepository? authRepository,
 }) {
   return ProviderScope(
     overrides: [
       authControllerProvider.overrideWith(
         () => _FakeAuthController(authenticated: authenticated),
       ),
-      authRepositoryProvider.overrideWith((ref) => _FakeAuthRepository()),
+      authRepositoryProvider.overrideWith(
+        (ref) => authRepository ?? _FakeAuthRepository(),
+      ),
       cashierSessionRepositoryProvider.overrideWith(
         (ref) =>
             cashierSessionRepository ??
@@ -1964,6 +2024,12 @@ class _FakeAuthController extends AuthController {
 }
 
 class _FakeAuthRepository implements AuthRepository {
+  int logoutCalls = 0;
+  final switchedStoreIds = <int>[];
+
+  @override
+  Future<AuthUser?> cachedUser() async => null;
+
   @override
   Future<LoginResult> login({
     required String username,
@@ -2012,6 +2078,7 @@ class _FakeAuthRepository implements AuthRepository {
 
   @override
   Future<AuthUser> updateCurrentStore({required int storeId}) async {
+    switchedStoreIds.add(storeId);
     return AuthUser(
       id: 1,
       name: 'Kasir Test',
@@ -2022,7 +2089,9 @@ class _FakeAuthRepository implements AuthRepository {
   }
 
   @override
-  Future<void> logout() async {}
+  Future<void> logout() async {
+    logoutCalls++;
+  }
 }
 
 class _FakePrinterController extends PrinterController {
