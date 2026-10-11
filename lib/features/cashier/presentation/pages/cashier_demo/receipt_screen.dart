@@ -222,7 +222,11 @@ class _ReceiptTopBar extends StatelessWidget {
                 style: _Styles.title,
               ),
             ),
+            // Twice the share of the title and the pill, so the status words
+            // fit on a 1024 px tablet with the sidebar open. A quarter of a
+            // 320 px phone bar still holds the pill's icon and padding.
             const Flexible(
+              flex: 2,
               child: Align(
                 alignment: Alignment.centerRight,
                 child: SyncStatusIndicator(),

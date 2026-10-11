@@ -1650,45 +1650,112 @@ void main() {
     });
   }
 
+  /// Pays one Jeruk Yakult in cash from the tablet Transaksi screen, which
+  /// opens the Struk screen.
+  Future<void> payToReceipt(WidgetTester tester) async {
+    await tester.tap(find.text('Jeruk Yakult').first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Bayar'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField).last, '11000');
+    await tester.ensureVisible(find.text('Simpan Pembayaran Tunai'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Simpan Pembayaran Tunai'));
+    await tester.pumpAndSettle();
+    expect(find.text('Struk Pembayaran'), findsWidgets);
+  }
+
+  const printerPills = {
+    'connected': 'Terhubung Bluetooth',
+    'disconnected': 'Belum Terhubung',
+    'checking': 'Memeriksa Printer',
+  };
   for (final width in [320.0, 360.0, 393.0, 412.0]) {
-    testWidgets('struk bar does not overflow at $width px with attention', (
-      tester,
-    ) async {
-      // Pay on a tablet (the cart is out of reach on a phone), then shrink.
-      tester.view.physicalSize = const Size(1200, 900);
+    for (final MapEntry(key: printerState, value: pill)
+        in printerPills.entries) {
+      testWidgets('struk bar does not overflow at $width px with attention '
+          '(printer $printerState)', (tester) async {
+        // Pay on a tablet (the cart is out of reach on a phone), then shrink.
+        tester.view.physicalSize = const Size(1200, 900);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+        _useRobotoLikeTextWidths(tester);
+
+        final printer = _FakePrinterController(
+          connected: printerState == 'connected',
+        );
+        await tester.pumpWidget(
+          _testApp(
+            printerController: printer,
+            syncController: _FakeSyncController(
+              status: const SyncStatus(
+                network: NetworkState.offline,
+                pending: 12,
+                failed: 2,
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        await payToReceipt(tester);
+        final checking = printerState == 'checking';
+        if (checking) {
+          printer.startChecking();
+          await tester.pump();
+        }
+
+        final errors = await _captureErrors(() async {
+          tester.view.physicalSize = Size(width, 900);
+          if (checking) {
+            // The spinner in the pill never settles.
+            await tester.pump();
+            await tester.pump(const Duration(milliseconds: 300));
+          } else {
+            await tester.pumpAndSettle();
+          }
+          expect(find.text(pill), findsOneWidget);
+          expect(find.byIcon(Icons.error_outline), findsWidgets);
+        });
+        expect(_errorsInBars(errors, receipt: true), isEmpty);
+      });
+    }
+  }
+
+  for (final status in const [
+    SyncStatus(network: NetworkState.offline, pending: 12, failed: 2),
+    SyncStatus(network: NetworkState.online, pending: 123, failed: 12),
+  ]) {
+    testWidgets('struk bar keeps the sync words at 1024 px with the sidebar '
+        'open (${status.label})', (tester) async {
+      // The open sidebar (220 px) leaves 704 px for the bar's flexible items.
+      // With Roboto-like widths the words and the attention count need about
+      // 240 to 250 px: more than a third of that, less than half.
+      tester.view.physicalSize = const Size(1024, 900);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);
       _useRobotoLikeTextWidths(tester);
 
       await tester.pumpWidget(
-        _testApp(
-          syncController: _FakeSyncController(
-            status: const SyncStatus(
-              network: NetworkState.offline,
-              pending: 12,
-              failed: 2,
-            ),
-          ),
-        ),
+        _testApp(syncController: _FakeSyncController(status: status)),
       );
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Jeruk Yakult').first);
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Bayar'));
-      await tester.pumpAndSettle();
-      await tester.enterText(find.byType(TextField).last, '11000');
-      await tester.ensureVisible(find.text('Simpan Pembayaran Tunai'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Simpan Pembayaran Tunai'));
-      await tester.pumpAndSettle();
-      expect(find.text('Struk Pembayaran'), findsWidgets);
-
+      await payToReceipt(tester);
       final errors = await _captureErrors(() async {
-        tester.view.physicalSize = Size(width, 900);
+        await tester.tap(find.byTooltip('Buka sidebar'));
         await tester.pumpAndSettle();
-        expect(find.byIcon(Icons.error_outline), findsWidgets);
       });
+
+      expect(find.byTooltip('Tutup sidebar'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byType(SyncStatusIndicator),
+          matching: find.text(status.label),
+        ),
+        findsOneWidget,
+      );
+      expect(find.text('Terhubung Bluetooth'), findsOneWidget);
       expect(_errorsInBars(errors, receipt: true), isEmpty);
     });
   }
@@ -2982,6 +3049,9 @@ class _FakeAuthRepository implements AuthRepository {
 }
 
 class _FakePrinterController extends PrinterController {
+  _FakePrinterController({this.connected = true});
+
+  final bool connected;
   String? lastReceiptOrderNumber;
   int? lastCashSummarySessionId;
   String? lastCashSummaryOperatorName;
@@ -2989,13 +3059,16 @@ class _FakePrinterController extends PrinterController {
 
   @override
   Future<PrinterConnection> build() async {
-    return const PrinterConnection(
+    return PrinterConnection(
       type: PrinterConnectionType.bluetooth,
-      connected: true,
+      connected: connected,
       name: 'Printer Test',
       address: '00:11:22:33:44:55',
     );
   }
+
+  /// Puts the printer in the state the Struk bar shows as "Memeriksa Printer".
+  void startChecking() => state = const AsyncLoading();
 
   @override
   Future<void> printReceipt(PosOrder order, {String? operatorName}) async {
