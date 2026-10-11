@@ -33,6 +33,11 @@ enum OutboxState {
   }
 }
 
+/// After this many failed attempts in a row that the server answered with
+/// `retry`, a pending entry needs the cashier's attention (about 28 minutes
+/// of backoff). It is still sent.
+const stuckAfterAttempts = 8;
+
 class OutboxEntry {
   const OutboxEntry({
     required this.id,
@@ -61,4 +66,12 @@ class OutboxEntry {
   final String? lastError;
   final DateTime? nextAttemptAt;
   final DateTime createdAt;
+
+  /// A pending entry the server keeps asking to resend. A request that
+  /// failed as a whole (offline, 5xx) clears [lastErrorCode], so being
+  /// offline never makes an entry stuck.
+  bool get isStuck =>
+      state == OutboxState.pending &&
+      attempts >= stuckAfterAttempts &&
+      lastErrorCode != null;
 }

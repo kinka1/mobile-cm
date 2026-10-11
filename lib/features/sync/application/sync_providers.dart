@@ -120,7 +120,8 @@ class SyncController extends Notifier<SyncStatus> {
     unawaited(_startOrJoinRound());
   }
 
-  /// Entries the server rejected, for the active store.
+  /// Entries that need the cashier's attention (rejected or stuck), for the
+  /// active store.
   Future<List<OutboxEntry>> attention() {
     return ref.read(outboxRepositoryProvider).attention(storeId: _storeId);
   }
@@ -133,8 +134,11 @@ class SyncController extends Notifier<SyncStatus> {
 
   Future<void> _syncIfPending() async {
     final counts = await _loadCounts();
-    if (counts != null && counts.pending > 0) await _startOrJoinRound();
+    if (counts != null && _queued(counts) > 0) await _startOrJoinRound();
   }
+
+  /// Everything still to send. Stuck entries are sent too.
+  int _queued(SyncCounts counts) => counts.pending + counts.stuck;
 
   Future<void> _pingThenSync({
     required void Function(PingOutcome outcome) onReachable,
@@ -230,7 +234,9 @@ class SyncController extends Notifier<SyncStatus> {
       lastError: failed ? result?.failureMessage ?? _localFailure : null,
       clearLastError: !failed,
     );
-    final pending = counts?.pending ?? state.pending;
+    final pending = counts == null
+        ? state.pending + state.stuck
+        : _queued(counts);
     _scheduleNextRound(pending: pending, failed: failed);
     return (failed: failed, pending: pending);
   }
@@ -276,6 +282,7 @@ class SyncController extends Notifier<SyncStatus> {
         state = state.copyWith(
           pending: counts.pending,
           failed: counts.failed,
+          stuck: counts.stuck,
           pendingByType: counts.pendingByType,
         );
       }

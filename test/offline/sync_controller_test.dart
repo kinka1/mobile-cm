@@ -7,6 +7,7 @@ import 'package:calon_mantoe/features/auth/domain/entities/auth_state.dart';
 import 'package:calon_mantoe/features/auth/domain/entities/auth_user.dart';
 import 'package:calon_mantoe/features/cashier/application/menu_cache_refresher.dart';
 import 'package:calon_mantoe/features/cashier/application/menu_providers.dart';
+import 'package:calon_mantoe/features/sync/application/pending_sync_guard.dart';
 import 'package:calon_mantoe/features/sync/application/sync_engine.dart';
 import 'package:calon_mantoe/features/sync/application/sync_providers.dart';
 import 'package:calon_mantoe/features/sync/domain/entities/outbox_entry.dart';
@@ -58,6 +59,7 @@ class _FakeAuthController extends AuthController {
 class _FakeOutbox implements OutboxRepository {
   int pending = 0;
   int failed = 0;
+  int stuck = 0;
   Map<SyncEntryType, int> pendingByType = const {};
   List<OutboxEntry> attentionEntries = const [];
   final countedStores = <int>[];
@@ -71,6 +73,7 @@ class _FakeOutbox implements OutboxRepository {
     return SyncCounts(
       pending: pending,
       failed: failed,
+      stuck: stuck,
       pendingByType: pendingByType,
     );
   }
@@ -226,6 +229,31 @@ void main() {
     );
     expect(const SyncStatus().label, 'Tersinkron');
     expect(const SyncStatus(pending: 2).label, '2 menunggu');
+  });
+
+  test('stuck entries need attention and still block leaving', () {
+    const status = SyncStatus(pending: 1, failed: 1, stuck: 2);
+    expect(status.attention, 3);
+    expect(
+      pendingSyncBlocker(const SyncStatus(pending: 1, stuck: 2)),
+      'Masih ada 3 data belum terkirim. Sinkronkan dulu.',
+    );
+  });
+
+  test('stuck entries reach the status and are still sent', () async {
+    outbox
+      ..failed = 1
+      ..stuck = 2;
+    engine.onRun = (_) async => const SyncRoundResult(sent: 2);
+    final container = await startController();
+    addTearDown(container.dispose);
+    await pumpEventQueue();
+
+    final status = container.read(syncControllerProvider);
+    expect(status.pending, 0);
+    expect(status.stuck, 2);
+    expect(status.attention, 3);
+    expect(engine.calls, 1);
   });
 
   test('retry backoff grows to five minutes', () {

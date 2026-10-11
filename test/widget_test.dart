@@ -1983,7 +1983,11 @@ void main() {
     await tester.pumpWidget(
       _testApp(
         syncController: _FakeSyncController(
-          status: const SyncStatus(network: NetworkState.online, failed: 2),
+          status: const SyncStatus(
+            network: NetworkState.online,
+            failed: 2,
+            stuck: 1,
+          ),
         ),
       ),
     );
@@ -1991,7 +1995,7 @@ void main() {
     await tester.tap(find.byIcon(Icons.receipt_long_outlined).first);
     await tester.pumpAndSettle();
 
-    expect(find.text('2 perlu perhatian'), findsOneWidget);
+    expect(find.text('3 perlu perhatian'), findsOneWidget);
     await tester.tap(find.text('Online · tersinkron'));
     await tester.pumpAndSettle();
 

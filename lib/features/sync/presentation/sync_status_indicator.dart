@@ -48,8 +48,10 @@ class SyncStatusIndicator extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final status = ref.watch(syncControllerProvider);
     final (icon, color) = _stateOf(status);
-    final failed = status.failed;
-    final attention = failed > 0 ? '$failed perlu perhatian' : null;
+    final needsAttention = status.attention;
+    final attention = needsAttention > 0
+        ? '$needsAttention perlu perhatian'
+        : null;
     final semanticsLabel = attention == null
         ? status.label
         : '${status.label}. $attention';
@@ -78,7 +80,7 @@ class SyncStatusIndicator extends ConsumerWidget {
               ? statusWidth
               : statusWidth +
                     attentionGroup +
-                    _textWidth(context, '$failed', attentionStyle),
+                    _textWidth(context, '$needsAttention', attentionStyle),
         );
         final showStatusWords = mode != SyncIndicatorMode.iconsOnly;
         // Too narrow even for both icons: keep only the one that matters
@@ -89,7 +91,7 @@ class SyncStatusIndicator extends ConsumerWidget {
             constraints.maxWidth < _padding * 2 + _iconSize * 2 + _groupGap;
         final attentionText = switch (mode) {
           SyncIndicatorMode.full => attention,
-          SyncIndicatorMode.medium => '$failed',
+          SyncIndicatorMode.medium => '$needsAttention',
           SyncIndicatorMode.iconsOnly => null,
         };
 

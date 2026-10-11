@@ -18,6 +18,11 @@ class SqliteOutboxRepository implements OutboxRepository {
 
   static String _iso(DateTime time) => time.toUtc().toIso8601String();
 
+  /// SQL form of [OutboxEntry.isStuck]; bind it with [_stuckArgs].
+  static const _stuckCondition =
+      'state = ? AND attempts >= ? AND last_error_code IS NOT NULL';
+  static final _stuckArgs = [OutboxState.pending.wire, stuckAfterAttempts];
+
   @override
   Future<void> resetInFlight() async {
     final db = await _db.database;
@@ -75,11 +80,14 @@ class SqliteOutboxRepository implements OutboxRepository {
         whereArgs: ids,
       );
       for (final row in rows) {
+        // The whole request failed: no entry-specific reason is known.
         await _scheduleRetry(
           txn,
           row['id'] as int,
           row['attempts'] as int,
           now,
+          code: null,
+          message: null,
         );
       }
     });
@@ -95,8 +103,25 @@ class SqliteOutboxRepository implements OutboxRepository {
     await _db.transaction((txn) async {
       for (final entry in batch) {
         final result = byLocalId[entry.entityLocalId];
-        if (result == null || result.status == SyncResultStatus.retry) {
-          await _scheduleRetry(txn, entry.id, entry.attempts, now);
+        if (result == null) {
+          await _scheduleRetry(
+            txn,
+            entry.id,
+            entry.attempts,
+            now,
+            code: 'missing_result',
+            message: 'Respons server tidak lengkap.',
+          );
+        } else if (result.status == SyncResultStatus.retry) {
+          // An unknown status is parsed as a retry without a code.
+          await _scheduleRetry(
+            txn,
+            entry.id,
+            entry.attempts,
+            now,
+            code: result.code ?? 'unknown_status',
+            message: result.message ?? 'Respons server tidak dikenali.',
+          );
         } else if (result.status == SyncResultStatus.ok) {
           await _applyOk(txn, entry, result);
         } else {
@@ -110,24 +135,32 @@ class SqliteOutboxRepository implements OutboxRepository {
   Future<SyncCounts> counts({required int storeId}) async {
     final db = await _db.database;
     final rows = await db.rawQuery(
-      'SELECT type, state, COUNT(*) AS n FROM outbox WHERE store_id = ? '
-      'GROUP BY type, state',
-      [storeId],
+      'SELECT type, state, ($_stuckCondition) AS stuck, COUNT(*) AS n '
+      'FROM outbox WHERE store_id = ? GROUP BY type, state, stuck',
+      [..._stuckArgs, storeId],
     );
     var pending = 0;
     var failed = 0;
+    var stuck = 0;
     final byType = <SyncEntryType, int>{};
     for (final row in rows) {
       final n = row['n'] as int;
       if (row['state'] == OutboxState.failed.wire) {
         failed += n;
+      } else if (row['stuck'] == 1) {
+        stuck += n;
       } else {
         pending += n;
         final type = SyncEntryType.parse(row['type'] as String);
         byType[type] = (byType[type] ?? 0) + n;
       }
     }
-    return SyncCounts(pending: pending, failed: failed, pendingByType: byType);
+    return SyncCounts(
+      pending: pending,
+      failed: failed,
+      stuck: stuck,
+      pendingByType: byType,
+    );
   }
 
   @override
@@ -135,8 +168,8 @@ class SqliteOutboxRepository implements OutboxRepository {
     final db = await _db.database;
     final rows = await db.query(
       'outbox',
-      where: 'store_id = ? AND state = ?',
-      whereArgs: [storeId, OutboxState.failed.wire],
+      where: 'store_id = ? AND (state = ? OR ($_stuckCondition))',
+      whereArgs: [storeId, OutboxState.failed.wire, ..._stuckArgs],
       orderBy: 'id',
     );
     return rows.map(_toEntry).toList();
@@ -267,12 +300,16 @@ class SqliteOutboxRepository implements OutboxRepository {
     });
   }
 
+  /// Puts an entry back to `pending` with backoff and keeps why it must be
+  /// sent again; [code] is null when the whole request failed.
   Future<void> _scheduleRetry(
     Transaction txn,
     int id,
     int attempts,
-    DateTime now,
-  ) async {
+    DateTime now, {
+    required String? code,
+    required String? message,
+  }) async {
     final next = attempts + 1;
     await txn.update(
       'outbox',
@@ -280,6 +317,8 @@ class SqliteOutboxRepository implements OutboxRepository {
         'state': OutboxState.pending.wire,
         'attempts': next,
         'next_attempt_at': _iso(now.add(retryBackoff(next))),
+        'last_error_code': code,
+        'last_error': message,
       },
       where: 'id = ?',
       whereArgs: [id],

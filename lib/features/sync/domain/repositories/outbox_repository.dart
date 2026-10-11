@@ -28,7 +28,8 @@ abstract class OutboxRepository {
 
   Future<SyncCounts> counts({required int storeId});
 
-  /// Rejected entries that need the cashier's attention.
+  /// Entries that need the cashier's attention: rejected ones and stuck
+  /// ones (see `OutboxEntry.isStuck`).
   Future<List<OutboxEntry>> attention({required int storeId});
 
   Future<void> retry(int id);

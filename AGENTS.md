@@ -31,7 +31,7 @@ Single source of truth for AI agents on this repo. opencode reads this file dire
 | Sinkronisasi / antrian (outbox) | Background upload of locally saved sessions, orders, cash movements and session closes to the backend, oldest first | `SyncController`, `SyncEngine`, `OutboxRepository` |
 | Nomor struk sementara | Order number `T…` given on the device until the backend returns the real `order_number` | `LocalOrderRepository.placeOrder` |
 | Cek & Sinkronkan | Button in the sync panel: pings the server, refreshes the menu and syncs now, ignoring backoff | `SyncController.syncNow`, `SyncPanel` |
-| Perlu perhatian | Entries the backend rejected; the cashier can retry or ignore them | `SyncPanel`, `OutboxState.failed` |
+| Perlu perhatian | Entries the backend rejected or keeps asking to resend (stuck); the cashier can retry or ignore them | `SyncPanel`, `OutboxState.failed`, `OutboxEntry.isStuck` |
 | Cetak Struk / Cetak Pesanan | Customer receipt / kitchen ticket | `PrinterController` |
 | Riwayat | Order history | `HistoryScreen` |
 | Absen Masuk / Pulang | Attendance clock-in (GPS + selfie) / clock-out (GPS) | `AttendanceController` |
@@ -94,6 +94,7 @@ Each feature under `lib/features/<feature>/` (`auth`, `cashier`, `products`, `st
 - Local-first repositories (`cashier/data/local/`: `LocalOrderRepository`, `LocalCashierSessionRepository`, `LocalCartRepository`, `CachedMenuRepository`) read and write SQLite. Each write that must reach the backend also adds an outbox entry in the same transaction. Money is stored as INTEGER rupiah and times as ISO-8601 UTC.
 - `lib/features/sync/` owns the outbox:
   - `SyncEngine` sends the oldest entries first in batches of at most 20 to `POST /pos/sync` and applies the per-entry results (`ok`, `rejected`, `retry`).
+  - A `retry` result keeps its reason (`last_error_code`/`last_error`; `missing_result` or `unknown_status` when the response lacks one). A pending entry the server has asked to resend 8 times in a row is *stuck*: it is still sent, but counts as "perlu perhatian" with Coba Lagi and Abaikan, like a rejected entry. A request that fails as a whole (offline, 5xx) clears the reason, so being offline never makes an entry stuck.
   - `SyncController` runs rounds single-flight. Triggers: a write (`nudge`), app resume, a store change, a 30 s poll while data is queued, and Cek & Sinkronkan. It exposes the queue counts and the network state (online, slow from 3 s, offline). After a failed round it retries after 30 s, 1 m, 2 m, then 5 m.
   - After any round that did not fail on the network it purges synced sessions that are closed and older than 7 days. `pending` and `failed` entries are never purged.
   - `SyncStatusIndicator` and `SyncPanel` show the state in the UI.

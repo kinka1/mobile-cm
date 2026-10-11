@@ -414,6 +414,137 @@ void main() {
       expect(row['attempts'], 1);
     });
 
+    /// Sends every due entry once and applies [results] to them.
+    Future<void> sendOnce(List<SyncResult> results) async {
+      final batch = await repo.nextBatch(storeId: 1, now: DateTime.utc(2100));
+      await repo.applyResults(batch, results, now: _now);
+    }
+
+    const serverError = 'Server sedang bermasalah. Data akan dikirim ulang.';
+    SyncResult retryOf(String localId) => SyncResult(
+      localId: localId,
+      status: SyncResultStatus.retry,
+      code: 'server_error',
+      message: serverError,
+    );
+
+    test('applyResults keeps the reason of a retry', () async {
+      await _insertSession(local, 'S1');
+      for (final id in ['O1', 'O2', 'O3']) {
+        await _insertOrder(local, id, 'S1');
+        await _enqueue(local, SyncEntryType.order, id, 'S1');
+      }
+
+      await sendOnce(const [
+        SyncResult(
+          localId: 'O1',
+          status: SyncResultStatus.retry,
+          code: 'session_unknown',
+          message: 'Sesi kasir belum diterima server.',
+        ),
+        // An unknown status is parsed as a retry without a code.
+        SyncResult(localId: 'O2', status: SyncResultStatus.retry),
+        // O3 has no result at all.
+      ]);
+
+      final rows = await _rows(local, 'outbox');
+      expect(rows.map((r) => r['state']), everyElement('pending'));
+      expect(rows.map((r) => r['last_error_code']), [
+        'session_unknown',
+        'unknown_status',
+        'missing_result',
+      ]);
+      expect(rows.map((r) => r['last_error']), [
+        'Sesi kasir belum diterima server.',
+        'Respons server tidak dikenali.',
+        'Respons server tidak lengkap.',
+      ]);
+    });
+
+    test('a pending entry retried 8 times needs attention', () async {
+      await _insertSession(local, 'S1');
+      await _insertOrder(local, 'O1', 'S1');
+      await _enqueue(local, SyncEntryType.order, 'O1', 'S1');
+      for (var i = 0; i < 7; i++) {
+        await sendOnce([retryOf('O1')]);
+      }
+      expect(await repo.attention(storeId: 1), isEmpty);
+      expect((await repo.counts(storeId: 1)).stuck, 0);
+      expect((await repo.counts(storeId: 1)).pending, 1);
+
+      await sendOnce([retryOf('O1')]);
+
+      final attention = await repo.attention(storeId: 1);
+      expect(attention.single.entityLocalId, 'O1');
+      expect(attention.single.attempts, 8);
+      expect(attention.single.lastError, serverError);
+      final counts = await repo.counts(storeId: 1);
+      expect(counts.stuck, 1);
+      expect(counts.pending, 0);
+      expect(counts.failed, 0);
+      expect(counts.pendingByType, isEmpty);
+      // It is still sent with the queue.
+      expect(
+        (await repo.nextBatch(
+          storeId: 1,
+          now: DateTime.utc(2100),
+        )).map((e) => e.entityLocalId),
+        ['O1'],
+      );
+    });
+
+    test('Coba Lagi resets a stuck entry and Abaikan removes one', () async {
+      await _insertSession(local, 'S1');
+      for (final id in ['O1', 'O2']) {
+        await _insertOrder(local, id, 'S1');
+        await _enqueue(local, SyncEntryType.order, id, 'S1');
+      }
+      for (var i = 0; i < 8; i++) {
+        await sendOnce([retryOf('O1'), retryOf('O2')]);
+      }
+      final stuck = await repo.attention(storeId: 1);
+      expect(stuck.map((e) => e.entityLocalId), ['O1', 'O2']);
+
+      await repo.retry(stuck[0].id);
+      await repo.ignore(stuck[1].id);
+
+      expect(await repo.attention(storeId: 1), isEmpty);
+      final counts = await repo.counts(storeId: 1);
+      expect(counts.stuck, 0);
+      expect(counts.pending, 1);
+      final row = (await _rows(local, 'outbox')).single;
+      expect(row['entity_local_id'], 'O1');
+      expect(row['attempts'], 0);
+      expect(row['last_error_code'], isNull);
+      final orders = await _rows(local, 'orders');
+      expect(
+        orders.where((r) => r['local_id'] == 'O2').single['sync_state'],
+        'ignored',
+      );
+    });
+
+    test('a failed request never makes an entry need attention', () async {
+      await _insertSession(local, 'S1');
+      await _insertOrder(local, 'O1', 'S1');
+      await _enqueue(local, SyncEntryType.order, 'O1', 'S1');
+      await sendOnce([retryOf('O1')]);
+      // Then the tablet stays offline for many rounds.
+      for (var i = 0; i < 10; i++) {
+        final batch = await repo.nextBatch(storeId: 1, now: DateTime.utc(2100));
+        await repo.markInFlight(_ids(batch));
+        await repo.releaseForRetry(_ids(batch), now: _now);
+      }
+
+      expect(await repo.attention(storeId: 1), isEmpty);
+      final counts = await repo.counts(storeId: 1);
+      expect(counts.pending, 1);
+      expect(counts.stuck, 0);
+      final row = (await _rows(local, 'outbox')).single;
+      expect(row['attempts'], 11);
+      expect(row['last_error_code'], isNull);
+      expect(row['last_error'], isNull);
+    });
+
     test('releaseForRetry uses the same backoff', () async {
       await _insertSession(local, 'S1');
       await _insertOrder(local, 'O1', 'S1');
