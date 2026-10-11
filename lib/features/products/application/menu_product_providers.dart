@@ -163,7 +163,7 @@ class MenuProductMutationController extends AsyncNotifier<void> {
             description: description,
           );
     });
-    if (!state.hasError) _refreshProductData();
+    if (!state.hasError) await _refreshProductData();
   }
 
   Future<void> updateProduct({
@@ -192,7 +192,7 @@ class MenuProductMutationController extends AsyncNotifier<void> {
             description: description,
           );
     });
-    if (!state.hasError) _refreshProductData();
+    if (!state.hasError) await _refreshProductData();
   }
 
   Future<void> deleteProduct(int productId) async {
@@ -202,7 +202,7 @@ class MenuProductMutationController extends AsyncNotifier<void> {
           .read(menuProductRepositoryProvider)
           .deleteProduct(productId: productId);
     });
-    if (!state.hasError) _refreshProductData();
+    if (!state.hasError) await _refreshProductData();
   }
 
   Future<void> restoreProduct(int productId) async {
@@ -212,13 +212,13 @@ class MenuProductMutationController extends AsyncNotifier<void> {
           .read(menuProductRepositoryProvider)
           .restoreProduct(productId: productId);
     });
-    if (!state.hasError) _refreshProductData();
+    if (!state.hasError) await _refreshProductData();
   }
 
-  void _refreshProductData() {
+  Future<void> _refreshProductData() async {
     ref.invalidate(menuProductsProvider);
     ref.invalidate(deletedMenuProductsProvider);
-    ref.invalidate(posMenuProductsProvider);
+    await ref.read(menuRefreshControllerProvider.notifier).refreshQuietly();
   }
 
   String _validateName(String value) {

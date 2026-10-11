@@ -1,3 +1,4 @@
+import 'package:calon_mantoe/features/cashier/data/local/local_mappers.dart';
 import 'package:calon_mantoe/features/cashier/domain/entities/product.dart';
 import 'package:calon_mantoe/features/cashier/domain/entities/pos_modifier.dart';
 
@@ -26,9 +27,9 @@ class PosMenuProductModel {
   Product toEntity() {
     return Product(
       id: id,
-      initials: _initialsFromName(name),
+      initials: initialsOf(name),
       name: name,
-      price: _formatRupiah(price),
+      price: formatRupiah(price),
       priceAmount: price,
       modifiers: modifiers,
     );
@@ -67,29 +68,5 @@ class PosMenuProductModel {
     if (value is num) return value != 0;
     if (value is String) return value == '1' || value.toLowerCase() == 'true';
     return fallback;
-  }
-
-  static String _initialsFromName(String name) {
-    final words = name
-        .trim()
-        .split(RegExp(r'\s+'))
-        .where((word) => word.isNotEmpty)
-        .toList(growable: false);
-    if (words.isEmpty) return '--';
-    if (words.length == 1) return words.first.substring(0, 1).toUpperCase();
-    return '${words[0][0]}${words[1][0]}'.toUpperCase();
-  }
-
-  static String _formatRupiah(double value) {
-    final number = value.round().toString();
-    final buffer = StringBuffer();
-    for (var i = 0; i < number.length; i++) {
-      final position = number.length - i;
-      buffer.write(number[i]);
-      if (position > 1 && position % 3 == 1) {
-        buffer.write('.');
-      }
-    }
-    return 'Rp$buffer';
   }
 }

@@ -18,6 +18,7 @@ import 'package:calon_mantoe/features/auth/domain/entities/login_result.dart';
 import 'package:calon_mantoe/features/auth/domain/repositories/auth_repository.dart';
 import 'package:calon_mantoe/features/cashier/application/cart_providers.dart';
 import 'package:calon_mantoe/features/cashier/application/cashier_session_providers.dart';
+import 'package:calon_mantoe/features/cashier/application/menu_cache_refresher.dart';
 import 'package:calon_mantoe/features/cashier/application/menu_providers.dart';
 import 'package:calon_mantoe/features/cashier/application/printer_providers.dart';
 import 'package:calon_mantoe/features/cashier/data/models/pos_menu_product_model.dart';
@@ -1614,6 +1615,9 @@ Widget _testApp({
       menuRepositoryProvider.overrideWith(
         (ref) => menuRepository ?? _FakeMenuRepository(),
       ),
+      menuCacheRefresherProvider.overrideWith(
+        (ref) => _FakeMenuCacheRefresher(),
+      ),
       menuProductRepositoryProvider.overrideWith(
         (ref) => menuProductRepository ?? _FakeMenuProductRepository(),
       ),
@@ -2379,6 +2383,14 @@ class _FakeOrderRepository implements OrderRepository {
   Future<PosOrder> getOrderDetail({required int orderId}) async {
     return _fakeOrders.firstWhere((order) => order.id == orderId);
   }
+}
+
+class _FakeMenuCacheRefresher implements MenuCacheRefresher {
+  @override
+  Future<void> refresh(int storeId) async {}
+
+  @override
+  Future<void> ensureFilled(int storeId) async {}
 }
 
 class _FakeMenuRepository implements MenuRepository {

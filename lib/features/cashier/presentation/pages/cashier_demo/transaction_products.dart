@@ -10,9 +10,13 @@ class TransactionScreen extends ConsumerWidget {
   final ValueChanged<CashierScreen> onOpen;
   final VoidCallback onPay;
 
-  Future<void> _refresh(WidgetRef ref) async {
-    ref.invalidate(posCategoriesProvider);
-    ref.invalidate(posMenuProductsProvider);
+  Future<void> _refresh(BuildContext context, WidgetRef ref) async {
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      await ref.read(menuRefreshControllerProvider.notifier).refresh();
+    } on ApiException catch (error) {
+      messenger.showSnackBar(SnackBar(content: Text(error.message)));
+    }
     ref.invalidate(currentCashierSessionProvider);
     await ref.read(cartControllerProvider.notifier).load(force: true);
   }
@@ -28,7 +32,7 @@ class TransactionScreen extends ConsumerWidget {
 
     return SafeArea(
       child: RefreshIndicator(
-        onRefresh: () => _refresh(ref),
+        onRefresh: () => _refresh(context, ref),
         child: wide
             ? SingleChildScrollView(
                 physics: const AlwaysScrollableScrollPhysics(),

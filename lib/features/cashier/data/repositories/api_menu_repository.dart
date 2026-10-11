@@ -37,6 +37,26 @@ class ApiMenuRepository implements MenuRepository {
     return response.data?.data.map((model) => model.toEntity()).toList() ?? [];
   }
 
+  /// One raw `/pos/menu` page for the local cache, plus the last page number.
+  Future<({List<Map<String, dynamic>> items, int lastPage})> fetchMenuPageJson({
+    required int storeId,
+    required int page,
+  }) async {
+    final responseJson = await _apiClient.getJson(
+      '/pos/menu',
+      queryParameters: {'store_id': storeId, 'per_page': 100, 'page': page},
+    );
+    final response = ApiResponse.fromJson(
+      responseJson,
+      (data) => PaginatedResponse.fromJson<Map<String, dynamic>>(
+        data,
+        (json) => json,
+      ),
+    );
+    final paged = response.data;
+    return (items: paged?.data ?? const [], lastPage: paged?.lastPage ?? 1);
+  }
+
   @override
   Future<List<ProductCategory>> getCategories({required int storeId}) async {
     final responseJson = await _apiClient.getJson(
