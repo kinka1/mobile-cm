@@ -170,8 +170,19 @@ class SqliteOutboxRepository implements OutboxRepository {
     await _db.transaction((txn) async {
       final entry = await _find(txn, id);
       if (entry == null) return;
-      await txn.delete('outbox', where: 'id = ?', whereArgs: [id]);
-      await _updateEntity(txn, entry, {'sync_state': SyncState.ignored.name});
+      final cascade = entry.type == SyncEntryType.sessionOpen
+          ? (await txn.query(
+              'outbox',
+              where: 'session_local_id = ?',
+              whereArgs: [entry.sessionLocalId],
+            )).map(_toEntry).toList()
+          : [entry];
+      for (final target in cascade) {
+        await txn.delete('outbox', where: 'id = ?', whereArgs: [target.id]);
+        await _updateEntity(txn, target, {
+          'sync_state': SyncState.ignored.name,
+        });
+      }
     });
   }
 

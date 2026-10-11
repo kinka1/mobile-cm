@@ -198,6 +198,26 @@ void main() {
         for (var i = 1; i <= 20; i++) i,
       ]);
     });
+
+    test(
+      'selectBatch holds a session open behind an earlier unsent session close',
+      () {
+        final held = [
+          _entry(1, SyncEntryType.order, 'X', state: OutboxState.failed),
+          _entry(2, SyncEntryType.sessionClose, 'X'),
+          _entry(3, SyncEntryType.sessionOpen, 'Y'),
+          _entry(4, SyncEntryType.order, 'Y'),
+        ];
+        expect(selectBatch(held, now: _now), isEmpty);
+
+        final free = [
+          _entry(2, SyncEntryType.sessionClose, 'X'),
+          _entry(3, SyncEntryType.sessionOpen, 'Y'),
+          _entry(4, SyncEntryType.order, 'Y'),
+        ];
+        expect(_ids(selectBatch(free, now: _now)), [2, 3, 4]);
+      },
+    );
   });
 
   group('SqliteOutboxRepository', () {
@@ -464,6 +484,56 @@ void main() {
 
       expect(await _rows(local, 'outbox'), isEmpty);
       expect((await _rows(local, 'orders')).single['sync_state'], 'ignored');
+    });
+
+    test('ignore on a session open also ignores its queued entries', () async {
+      await _insertSession(local, 'X');
+      await _insertOrder(local, 'OX', 'X');
+      await _insertMovement(local, 'MX', 'X');
+      await _insertSession(local, 'Y');
+      await _insertOrder(local, 'OY', 'Y');
+      await _enqueue(local, SyncEntryType.sessionOpen, 'X', 'X');
+      await _enqueue(local, SyncEntryType.order, 'OX', 'X');
+      await _enqueue(local, SyncEntryType.cashMovement, 'MX', 'X');
+      await _enqueue(local, SyncEntryType.sessionClose, 'X-close', 'X');
+      await _enqueue(local, SyncEntryType.order, 'OY', 'Y');
+      final db = await local.database;
+      await db.update('outbox', {
+        'state': 'failed',
+      }, where: "type = 'session_open'");
+      final openId =
+          (await db.query(
+                'outbox',
+                where: "type = 'session_open'",
+              )).single['id']
+              as int;
+
+      await repo.ignore(openId);
+
+      final left = await _rows(local, 'outbox');
+      expect(left.map((r) => r['entity_local_id']), ['OY']);
+      final sessions = await _rows(local, 'cashier_sessions');
+      expect(
+        sessions.where((r) => r['local_id'] == 'X').single['sync_state'],
+        'ignored',
+      );
+      expect(
+        sessions.where((r) => r['local_id'] == 'Y').single['sync_state'],
+        'pending',
+      );
+      final orders = await _rows(local, 'orders');
+      expect(
+        orders.where((r) => r['local_id'] == 'OX').single['sync_state'],
+        'ignored',
+      );
+      expect(
+        orders.where((r) => r['local_id'] == 'OY').single['sync_state'],
+        'pending',
+      );
+      expect(
+        (await _rows(local, 'cash_movements')).single['sync_state'],
+        'ignored',
+      );
     });
 
     test('purgeSynced keeps sessions with unsynced data', () async {
