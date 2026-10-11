@@ -4,6 +4,7 @@ import 'package:calon_mantoe/core/database/database_providers.dart';
 import 'package:calon_mantoe/core/debug/app_logger.dart';
 import 'package:calon_mantoe/core/network/api_exception.dart';
 import 'package:calon_mantoe/features/auth/application/auth_providers.dart';
+import 'package:calon_mantoe/features/cashier/application/sync_refresh.dart';
 import 'package:calon_mantoe/features/cashier/data/local/local_cashier_session_repository.dart';
 import 'package:calon_mantoe/features/cashier/domain/entities/cash_movement.dart';
 import 'package:calon_mantoe/features/cashier/domain/entities/cashier_session.dart';
@@ -29,6 +30,7 @@ final currentCashierSessionProvider =
     );
 
 final cashierSessionsProvider = FutureProvider<List<CashierSession>>((ref) {
+  watchSyncedData(ref);
   final storeId = ref
       .watch(authControllerProvider)
       .when(
@@ -56,6 +58,7 @@ final cashierSessionByIdProvider = Provider.family<CashierSession?, int>((
 
 final cashierSessionSummaryProvider =
     FutureProvider.family<CashierSessionSummary, int>((ref, sessionId) {
+      watchSyncedData(ref);
       return ref
           .watch(cashierSessionRepositoryProvider)
           .getSummary(sessionId: sessionId);
@@ -63,6 +66,7 @@ final cashierSessionSummaryProvider =
 
 final cashierSessionOrdersProvider = FutureProvider.family<List<PosOrder>, int>(
   (ref, sessionId) {
+    watchSyncedData(ref);
     return ref
         .watch(cashierSessionRepositoryProvider)
         .getOrders(sessionId: sessionId);
@@ -71,6 +75,7 @@ final cashierSessionOrdersProvider = FutureProvider.family<List<PosOrder>, int>(
 
 final cashierSessionPrintSummaryProvider =
     FutureProvider.family<CashierSessionPrintSummary, int>((ref, sessionId) {
+      watchSyncedData(ref);
       return ref
           .watch(cashierSessionRepositoryProvider)
           .getPrintSummary(sessionId: sessionId);
@@ -80,6 +85,7 @@ final cashMovementsProvider = FutureProvider.family<List<CashMovement>, int>((
   ref,
   sessionId,
 ) {
+  watchSyncedData(ref);
   return ref
       .watch(cashierSessionRepositoryProvider)
       .getCashMovements(sessionId: sessionId);
@@ -113,6 +119,7 @@ class CurrentCashierSessionController extends AsyncNotifier<CashierSession?> {
 
   @override
   Future<CashierSession?> build() async {
+    watchSyncedData(ref);
     final auth = ref
         .watch(authControllerProvider)
         .when(data: (auth) => auth, error: (_, _) => null, loading: () => null);

@@ -5,6 +5,7 @@ import 'package:calon_mantoe/core/database/database_providers.dart';
 import 'package:calon_mantoe/core/network/api_exception.dart';
 import 'package:calon_mantoe/features/auth/application/auth_providers.dart';
 import 'package:calon_mantoe/features/cashier/application/cashier_session_providers.dart';
+import 'package:calon_mantoe/features/cashier/application/sync_refresh.dart';
 import 'package:calon_mantoe/features/cashier/data/local/local_cart_repository.dart';
 import 'package:calon_mantoe/features/cashier/data/local/local_order_repository.dart';
 import 'package:calon_mantoe/features/cashier/domain/entities/cart_item.dart';
@@ -38,6 +39,7 @@ final cartControllerProvider = NotifierProvider<CartController, CartState>(
 );
 
 final posOrdersProvider = FutureProvider<List<PosOrder>>((ref) {
+  watchSyncedData(ref);
   final storeId = ref
       .watch(authControllerProvider)
       .when(
@@ -52,6 +54,7 @@ final posOrderDetailProvider = FutureProvider.family<PosOrder, int>((
   ref,
   orderId,
 ) {
+  watchSyncedData(ref);
   return ref.watch(orderRepositoryProvider).getOrderDetail(orderId: orderId);
 });
 

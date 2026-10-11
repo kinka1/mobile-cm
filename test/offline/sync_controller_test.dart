@@ -5,8 +5,14 @@ import 'package:calon_mantoe/core/network/api_exception.dart';
 import 'package:calon_mantoe/features/auth/application/auth_providers.dart';
 import 'package:calon_mantoe/features/auth/domain/entities/auth_state.dart';
 import 'package:calon_mantoe/features/auth/domain/entities/auth_user.dart';
+import 'package:calon_mantoe/features/cashier/application/cart_providers.dart';
+import 'package:calon_mantoe/features/cashier/application/cashier_session_providers.dart';
 import 'package:calon_mantoe/features/cashier/application/menu_cache_refresher.dart';
 import 'package:calon_mantoe/features/cashier/application/menu_providers.dart';
+import 'package:calon_mantoe/features/cashier/domain/entities/cashier_session.dart';
+import 'package:calon_mantoe/features/cashier/domain/entities/pos_order.dart';
+import 'package:calon_mantoe/features/cashier/domain/repositories/cashier_session_repository.dart';
+import 'package:calon_mantoe/features/cashier/domain/repositories/order_repository.dart';
 import 'package:calon_mantoe/features/sync/application/pending_sync_guard.dart';
 import 'package:calon_mantoe/features/sync/application/sync_engine.dart';
 import 'package:calon_mantoe/features/sync/application/sync_providers.dart';
@@ -161,6 +167,38 @@ class _FakeMenuRefresher implements MenuCacheRefresher {
   Future<void> ensureFilled(int storeId) async {}
 }
 
+/// Counts how often the order list is read.
+class _CountingOrders implements OrderRepository {
+  int reads = 0;
+
+  @override
+  Future<List<PosOrder>> getOrders({required int storeId}) async {
+    reads++;
+    return const [];
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+/// Counts how often the session list is read.
+class _CountingSessions implements CashierSessionRepository {
+  int reads = 0;
+
+  @override
+  Future<List<CashierSession>> getSessions({
+    required int storeId,
+    String? status,
+    int perPage = 100,
+  }) async {
+    reads++;
+    return const [];
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
 OutboxEntry _entry(int id, {int storeId = _storeId}) {
   return OutboxEntry(
     id: id,
@@ -191,7 +229,10 @@ void main() {
 
   /// Builds the controller for an authenticated user of store [_storeId].
   /// Containers that may still hold a timer must be disposed by the caller.
-  Future<ProviderContainer> startController() async {
+  Future<ProviderContainer> startController({
+    OrderRepository? orders,
+    CashierSessionRepository? sessions,
+  }) async {
     final container = ProviderContainer(
       overrides: [
         authControllerProvider.overrideWith(_FakeAuthController.new),
@@ -200,6 +241,9 @@ void main() {
         syncEngineProvider.overrideWithValue(engine),
         clockProvider.overrideWithValue(() => _now),
         menuCacheRefresherProvider.overrideWithValue(menu),
+        if (orders != null) orderRepositoryProvider.overrideWithValue(orders),
+        if (sessions != null)
+          cashierSessionRepositoryProvider.overrideWithValue(sessions),
       ],
     );
     await container.read(authControllerProvider.future);
@@ -266,6 +310,66 @@ void main() {
     expect(status.stuck, 2);
     expect(status.attention, 3);
     expect(engine.calls, 1);
+  });
+
+  test('dataVersion grows only when results were applied', () async {
+    final container = await startController();
+    addTearDown(container.dispose);
+    final controller = controllerOf(container);
+    int version() => container.read(syncControllerProvider).dataVersion;
+    expect(version(), 0);
+
+    engine.onRun = (_) async => _delivered();
+    await controller.nudge();
+    expect(version(), 1);
+
+    engine.onRun = (_) async => _networkFailure;
+    await controller.nudge();
+    expect(version(), 1);
+
+    // Every entry answered with retry: nothing changed locally.
+    engine.onRun = (_) async => const SyncRoundResult(sent: 2);
+    await controller.nudge();
+    expect(version(), 1);
+
+    engine.onRun = (_) async => const SyncRoundResult(sent: 1, rejected: 1);
+    await controller.nudge();
+    expect(version(), 2);
+
+    engine.onRun = (_) async => throw StateError('database is locked');
+    await controller.nudge();
+    expect(version(), 2);
+
+    outbox.failed = 2;
+    await controller.retry(7);
+    expect(version(), 3);
+    await controller.ignore(8);
+    expect(version(), 4);
+  });
+
+  test('a round with applied results re-reads cashier data', () async {
+    final orders = _CountingOrders();
+    final sessions = _CountingSessions();
+    final container = await startController(orders: orders, sessions: sessions);
+    addTearDown(container.dispose);
+    container.listen(posOrdersProvider, (_, _) {});
+    container.listen(cashierSessionsProvider, (_, _) {});
+    await container.read(posOrdersProvider.future);
+    await container.read(cashierSessionsProvider.future);
+    expect(orders.reads, 1);
+    expect(sessions.reads, 1);
+
+    engine.onRun = (_) async => _networkFailure;
+    await controllerOf(container).nudge();
+    await container.read(posOrdersProvider.future);
+    expect(orders.reads, 1);
+
+    engine.onRun = (_) async => _delivered();
+    await controllerOf(container).nudge();
+    await container.read(posOrdersProvider.future);
+    await container.read(cashierSessionsProvider.future);
+    expect(orders.reads, 2);
+    expect(sessions.reads, 2);
   });
 
   test('retry backoff grows to five minutes', () {

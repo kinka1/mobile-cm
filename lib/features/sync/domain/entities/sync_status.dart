@@ -34,6 +34,7 @@ class SyncStatus {
     this.lastSyncedAt,
     this.lastLatency,
     this.lastError,
+    this.dataVersion = 0,
   });
 
   final NetworkState network;
@@ -59,6 +60,10 @@ class SyncStatus {
   /// Why the last round failed; null after a round without a failure.
   final String? lastError;
 
+  /// Grows whenever sync changed local data (results applied, or an entry
+  /// retried or ignored). Providers that show local data watch it.
+  final int dataVersion;
+
   /// Entries listed under "perlu perhatian".
   int get attention => failed + stuck;
 
@@ -81,6 +86,7 @@ class SyncStatus {
     Duration? lastLatency,
     String? lastError,
     bool clearLastError = false,
+    int? dataVersion,
   }) {
     return SyncStatus(
       network: network ?? this.network,
@@ -92,6 +98,7 @@ class SyncStatus {
       lastSyncedAt: lastSyncedAt ?? this.lastSyncedAt,
       lastLatency: lastLatency ?? this.lastLatency,
       lastError: clearLastError ? null : lastError ?? this.lastError,
+      dataVersion: dataVersion ?? this.dataVersion,
     );
   }
 }

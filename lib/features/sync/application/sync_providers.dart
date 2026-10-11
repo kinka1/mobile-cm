@@ -109,6 +109,7 @@ class SyncController extends Notifier<SyncStatus> {
 
   Future<void> retry(int entryId) async {
     await ref.read(outboxRepositoryProvider).retry(entryId);
+    _localDataChanged();
     await _loadCounts();
     unawaited(_startOrJoinRound());
   }
@@ -116,6 +117,7 @@ class SyncController extends Notifier<SyncStatus> {
   /// Ignoring an entry can release a session close that waited for it.
   Future<void> ignore(int entryId) async {
     await ref.read(outboxRepositoryProvider).ignore(entryId);
+    _localDataChanged();
     await _loadCounts();
     unawaited(_startOrJoinRound());
   }
@@ -221,6 +223,7 @@ class SyncController extends Notifier<SyncStatus> {
     if (!ref.mounted) return (failed: true, pending: 0);
 
     final failed = result == null || result.failureMessage != null;
+    final applied = result != null && result.ok + result.rejected > 0;
     _consecutiveFailures = failed ? _consecutiveFailures + 1 : 0;
     if (result != null && !result.networkFailed) await _purgeOldSessions();
     final counts = await _loadCounts();
@@ -233,6 +236,7 @@ class SyncController extends Notifier<SyncStatus> {
       lastSyncedAt: result != null && result.sent > 0 ? _now() : null,
       lastError: failed ? result?.failureMessage ?? _localFailure : null,
       clearLastError: !failed,
+      dataVersion: applied ? state.dataVersion + 1 : null,
     );
     final pending = counts == null
         ? state.pending + state.stuck
@@ -256,6 +260,13 @@ class SyncController extends Notifier<SyncStatus> {
 
   NetworkState _networkFor(Duration latency) {
     return latency >= _slowFrom ? NetworkState.slow : NetworkState.online;
+  }
+
+  /// Tells the views of local data to read it again.
+  void _localDataChanged() {
+    if (ref.mounted) {
+      state = state.copyWith(dataVersion: state.dataVersion + 1);
+    }
   }
 
   void _scheduleNextRound({required int pending, required bool failed}) {
