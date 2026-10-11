@@ -356,18 +356,6 @@ class _PaymentScreenState extends ConsumerState<PaymentScreen> {
             tableLabel: tableLabel,
             customerName: customerName,
           );
-      ref.invalidate(posOrdersProvider);
-      final session = ref
-          .read(currentCashierSessionProvider)
-          .when(
-            data: (session) => session,
-            error: (_, _) => null,
-            loading: () => null,
-          );
-      if (session != null) {
-        ref.invalidate(cashierSessionSummaryProvider(session.id));
-        ref.invalidate(cashierSessionOrdersProvider(session.id));
-      }
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text('Pembayaran ${_method.label} berhasil')),

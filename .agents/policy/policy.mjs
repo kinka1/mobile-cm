@@ -34,13 +34,6 @@ const BANNED_PACKAGES = {
   flutter_mobx: 'State management is Riverpod only.',
 };
 
-const KNOWN_LAYER_EXCEPTIONS = [
-  {
-    file: 'lib/features/cashier/domain/repositories/order_repository.dart',
-    uri: 'package:calon_mantoe/features/cashier/data/models/create_cash_order_request.dart',
-  },
-];
-
 const deny = (reason) => ({ action: 'deny', reason: reason + SEE });
 const ask = (reason) => ({ action: 'ask', reason: reason + SEE });
 
@@ -111,10 +104,6 @@ function checkLayering(path, newText) {
   const uris = [...newText.matchAll(/^\s*(?:import|export)\s+['"]([^'"]+)['"]/gm)].map((m) => m[1]);
 
   for (const uri of uris) {
-    const exception = KNOWN_LAYER_EXCEPTIONS.some(
-      (item) => item.file === relativePath && item.uri === uri,
-    );
-    if (exception) continue;
     const reason = layerViolation(layer, uri);
     if (reason) return deny(`${relativePath}: ${reason} ("${uri}").`);
   }

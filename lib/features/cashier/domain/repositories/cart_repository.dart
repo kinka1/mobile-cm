@@ -1,6 +1,5 @@
 import 'package:calon_mantoe/features/cashier/domain/entities/cart_item.dart';
 import 'package:calon_mantoe/features/cashier/domain/entities/pos_cart.dart';
-import 'package:calon_mantoe/features/cashier/domain/entities/pos_order.dart';
 
 abstract class CartRepository {
   Future<List<PosCart>> getCarts({
@@ -37,16 +36,5 @@ abstract class CartRepository {
   Future<PosCart> syncItems({
     required int cartId,
     required List<CartItem> items,
-  });
-
-  Future<PosOrder> checkout({
-    required int cartId,
-    required String orderType,
-    required String paymentMethod,
-    required double amountPaid,
-    required double discount,
-    required String idempotencyKey,
-    String? tableLabel,
-    String? customerName,
   });
 }

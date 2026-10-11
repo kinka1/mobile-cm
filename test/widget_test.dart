@@ -24,7 +24,6 @@ import 'package:calon_mantoe/features/cashier/application/printer_providers.dart
 import 'package:calon_mantoe/features/cashier/data/models/pos_menu_product_model.dart';
 import 'package:calon_mantoe/features/cashier/data/repositories/api_cart_repository.dart';
 import 'package:calon_mantoe/features/cashier/data/repositories/api_menu_repository.dart';
-import 'package:calon_mantoe/features/cashier/data/models/create_cash_order_request.dart';
 import 'package:calon_mantoe/features/cashier/data/models/pos_cart_model.dart';
 import 'package:calon_mantoe/features/cashier/data/models/pos_order_model.dart';
 import 'package:calon_mantoe/features/cashier/domain/entities/cart_item.dart';
@@ -32,6 +31,7 @@ import 'package:calon_mantoe/features/cashier/domain/entities/cash_movement.dart
 import 'package:calon_mantoe/features/cashier/domain/entities/cashier_session.dart';
 import 'package:calon_mantoe/features/cashier/domain/entities/cashier_session_print_summary.dart';
 import 'package:calon_mantoe/features/cashier/domain/entities/cashier_session_summary.dart';
+import 'package:calon_mantoe/features/cashier/domain/entities/place_order_request.dart';
 import 'package:calon_mantoe/features/cashier/domain/entities/pos_cart.dart';
 import 'package:calon_mantoe/features/cashier/domain/entities/pos_modifier.dart';
 import 'package:calon_mantoe/features/cashier/domain/entities/pos_order.dart';
@@ -57,22 +57,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  test('cash order request sends integer quantity', () {
-    final request = CreateCashOrderRequest(
-      storeId: 1,
-      employeeId: 3,
-      amountPaid: 22000,
-      paymentMethod: 'cash',
-      items: [CartItem(product: _fakeProducts.first, quantity: 2)],
-    );
-
-    final items = request.toJson()['items'] as List<Object?>;
-    final item = items.single as Map<String, dynamic>;
-
-    expect(item['quantity'], 2);
-    expect(item['quantity'], isA<int>());
-  });
-
   test('cart item update sends null notes when empty', () async {
     dotenv.loadFromString(envString: 'API_BASE_URL=https://api.test');
     final dio = Dio(BaseOptions(baseUrl: 'https://api.test'));
@@ -296,44 +280,6 @@ void main() {
     });
     expect(cart.items.single.isCustom, true);
     expect(cart.items.single.displayName, 'Menu custom');
-  });
-
-  test('cart checkout sends idempotency key', () async {
-    dotenv.loadFromString(envString: 'API_BASE_URL=https://api.test');
-    final dio = Dio(BaseOptions(baseUrl: 'https://api.test'));
-    Map<String, dynamic>? postBody;
-    dio.interceptors.add(
-      InterceptorsWrapper(
-        onRequest: (options, handler) {
-          if (options.method == 'POST' &&
-              options.path == '/pos/carts/12/checkout') {
-            postBody = Map<String, dynamic>.from(options.data as Map);
-            handler.resolve(
-              Response<Map<String, dynamic>>(
-                requestOptions: options,
-                statusCode: 201,
-                data: _orderApiResponse(),
-              ),
-            );
-            return;
-          }
-          handler.reject(DioException(requestOptions: options));
-        },
-      ),
-    );
-
-    final repository = ApiCartRepository(ApiClient(dio: dio));
-    await repository.checkout(
-      cartId: 12,
-      orderType: 'take_away',
-      paymentMethod: 'cash',
-      amountPaid: 22000,
-      discount: 0,
-      idempotencyKey: 'checkout-key-1',
-    );
-
-    expect(postBody?['idempotency_key'], 'checkout-key-1');
-    expect(postBody?['amount_paid'], 22000);
   });
 
   test('menu product create sends menu defaults and generated sku', () async {
@@ -1144,7 +1090,8 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
 
-    await tester.pumpWidget(_testApp());
+    final orderRepository = _FakeOrderRepository();
+    await tester.pumpWidget(_testApp(orderRepository: orderRepository));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Jeruk Yakult').first);
     await tester.pumpAndSettle();
@@ -1180,6 +1127,16 @@ void main() {
     expect(find.text('Cetak Struk'), findsOneWidget);
     expect(find.text('Cetak Pesanan'), findsOneWidget);
     expect(find.text('ORD-TEST'), findsOneWidget);
+    final placed = orderRepository.lastPlaced!;
+    expect(placed.paymentMethod, 'cash');
+    expect(placed.amountPaid, 22000);
+    expect(placed.discount, 0);
+    expect(placed.orderType, 'takeaway');
+    expect(placed.items, hasLength(1));
+    expect(placed.items.single.quantity, 2);
+    expect(placed.items.single.product.name, 'Jeruk Yakult');
+    expect(find.text('Struk'), findsOneWidget);
+    expect(find.text('T1-261011-0001'), findsOneWidget);
   });
 
   testWidgets('item notes appear in cart and receipt', (tester) async {
@@ -1188,7 +1145,8 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
 
-    await tester.pumpWidget(_testApp());
+    final orderRepository = _FakeOrderRepository();
+    await tester.pumpWidget(_testApp(orderRepository: orderRepository));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Jeruk Yakult').first);
     await tester.pumpAndSettle();
@@ -1216,6 +1174,7 @@ void main() {
 
     expect(find.text('Struk Pembayaran'), findsWidgets);
     expect(find.text('Catatan: less ice'), findsOneWidget);
+    expect(orderRepository.lastPlaced!.items.single.notes, 'less ice');
   });
 
   testWidgets('save button persists current cart', (tester) async {
@@ -1267,7 +1226,8 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
 
-    await tester.pumpWidget(_testApp());
+    final orderRepository = _FakeOrderRepository();
+    await tester.pumpWidget(_testApp(orderRepository: orderRepository));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Jeruk Yakult').first);
     await tester.pumpAndSettle();
@@ -1291,6 +1251,10 @@ void main() {
     expect(find.text('Cetak Struk'), findsOneWidget);
     expect(find.text('Cetak Pesanan'), findsOneWidget);
     expect(find.text('ORD-TEST'), findsOneWidget);
+    final placed = orderRepository.lastPlaced!;
+    expect(placed.paymentMethod, 'transfer');
+    expect(placed.amountPaid, isNull);
+    expect(placed.items.single.product.name, 'Jeruk Yakult');
   });
 
   testWidgets('dine-in checkout sends table label and customer name', (
@@ -1300,9 +1264,9 @@ void main() {
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
-    final cartRepository = _FakeCartRepository();
+    final orderRepository = _FakeOrderRepository();
 
-    await tester.pumpWidget(_testApp(cartRepository: cartRepository));
+    await tester.pumpWidget(_testApp(orderRepository: orderRepository));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Jeruk Yakult').first);
     await tester.pumpAndSettle();
@@ -1333,11 +1297,14 @@ void main() {
     await tester.tap(find.text('Simpan Pembayaran QRIS'));
     await tester.pumpAndSettle();
 
-    expect(cartRepository.lastCheckoutOrderType, 'dine_in_cashier');
-    expect(cartRepository.lastCheckoutTableLabel, 'Meja 01');
-    expect(cartRepository.lastCheckoutCustomerName, 'Pelanggan Meja 3');
-    expect(cartRepository.lastCheckoutPaymentMethod, 'qris');
-    expect(cartRepository.lastCheckoutIdempotencyKey, isNotEmpty);
+    final placed = orderRepository.lastPlaced!;
+    expect(placed.orderType, 'dine_in_cashier');
+    expect(placed.tableLabel, 'Meja 01');
+    expect(placed.customerName, 'Pelanggan Meja 3');
+    expect(placed.paymentMethod, 'qris');
+    expect(placed.amountPaid, isNull);
+    expect(placed.sessionId, 7);
+    expect(placed.storeId, 1);
     expect(find.text('Meja'), findsOneWidget);
     expect(find.text('Meja 01'), findsOneWidget);
     expect(find.text('Pemesan'), findsOneWidget);
@@ -1589,6 +1556,7 @@ Widget _testApp({
   bool authenticated = true,
   bool hasOpenSession = true,
   CartRepository? cartRepository,
+  OrderRepository? orderRepository,
   CashierSessionRepository? cashierSessionRepository,
   MenuRepository? menuRepository,
   MenuProductRepository? menuProductRepository,
@@ -1624,7 +1592,9 @@ Widget _testApp({
       cartRepositoryProvider.overrideWith(
         (ref) => cartRepository ?? _FakeCartRepository(),
       ),
-      orderRepositoryProvider.overrideWith((ref) => _FakeOrderRepository()),
+      orderRepositoryProvider.overrideWith(
+        (ref) => orderRepository ?? _FakeOrderRepository(),
+      ),
       printerControllerProvider.overrideWith(
         () => printerController ?? _FakePrinterController(),
       ),
@@ -2110,13 +2080,6 @@ class _FakeCartRepository implements CartRepository {
   int _nextCartId = 1;
   int getCartsCallCount = 0;
   ApiException? getCartsError;
-  String? lastCheckoutOrderType;
-  String? lastCheckoutPaymentMethod;
-  double? lastCheckoutAmountPaid;
-  double? lastCheckoutDiscount;
-  String? lastCheckoutTableLabel;
-  String? lastCheckoutCustomerName;
-  String? lastCheckoutIdempotencyKey;
 
   @override
   Future<List<PosCart>> getCarts({
@@ -2270,50 +2233,47 @@ class _FakeCartRepository implements CartRepository {
     return updated;
   }
 
+  void _replaceCart(PosCart cart) {
+    final index = _carts.indexWhere((item) => item.id == cart.id);
+    if (index == -1) {
+      _carts.insert(0, cart);
+    } else {
+      _carts[index] = cart;
+    }
+  }
+}
+
+class _FakeOrderRepository implements OrderRepository {
+  PlaceOrderRequest? lastPlaced;
+
   @override
-  Future<PosOrder> checkout({
-    required int cartId,
-    required String orderType,
-    required String paymentMethod,
-    required double amountPaid,
-    required double discount,
-    required String idempotencyKey,
-    String? tableLabel,
-    String? customerName,
-  }) async {
-    lastCheckoutOrderType = orderType;
-    lastCheckoutPaymentMethod = paymentMethod;
-    lastCheckoutAmountPaid = amountPaid;
-    lastCheckoutDiscount = discount;
-    lastCheckoutTableLabel = tableLabel;
-    lastCheckoutCustomerName = customerName;
-    lastCheckoutIdempotencyKey = idempotencyKey;
-    final cart = await getCart(cartId: cartId);
-    final items = List<CartItem>.from(cart.items);
-    final subtotal = items.fold<double>(
+  Future<PosOrder> placeOrder(PlaceOrderRequest request) async {
+    lastPlaced = request;
+    final subtotal = request.items.fold<double>(
       0,
       (total, item) => total + item.subtotal,
     );
-    _replaceCart(cart.copyWith(status: 'checked_out'));
+    final total = subtotal - request.discount;
     return PosOrder(
       id: 102,
       orderNumber: 'ORD-TEST',
+      clientOrderNumber: 'T1-261011-0001',
       subtotal: subtotal,
-      discount: discount,
-      totalAmount: subtotal - discount,
-      paymentMethod: paymentMethod,
+      discount: request.discount,
+      totalAmount: total,
+      paymentMethod: request.paymentMethod,
       paymentStatus: 'paid',
       orderStatus: 'preparing',
-      amountPaid: amountPaid,
-      changeAmount: paymentMethod == 'cash'
-          ? amountPaid - (subtotal - discount)
-          : 0,
-      cashierSessionId: 7,
-      orderType: orderType,
-      tableLabel: tableLabel,
-      customerName: customerName,
+      amountPaid: request.amountPaid,
+      changeAmount: request.paymentMethod == 'cash'
+          ? (request.amountPaid ?? 0) - total
+          : null,
+      cashierSessionId: request.sessionId,
+      orderType: request.orderType,
+      tableLabel: request.tableLabel,
+      customerName: request.customerName,
       createdAt: '2026-07-29T10:00:00.000000Z',
-      details: items
+      details: request.items
           .map(
             (item) => PosOrderItem(
               productId: item.isCustom ? 0 : item.product.id,
@@ -2329,56 +2289,8 @@ class _FakeCartRepository implements CartRepository {
     );
   }
 
-  void _replaceCart(PosCart cart) {
-    final index = _carts.indexWhere((item) => item.id == cart.id);
-    if (index == -1) {
-      _carts.insert(0, cart);
-    } else {
-      _carts[index] = cart;
-    }
-  }
-}
-
-class _FakeOrderRepository implements OrderRepository {
   @override
-  Future<PosOrder> createCashOrder(CreateCashOrderRequest request) async {
-    return PosOrder(
-      id: 102,
-      orderNumber: 'ORD-TEST',
-      subtotal: request.items.fold<double>(
-        0,
-        (total, item) => total + item.subtotal,
-      ),
-      discount: request.discount,
-      totalAmount: request.amountPaid,
-      paymentMethod: request.paymentMethod,
-      paymentStatus: 'paid',
-      orderStatus: 'preparing',
-      amountPaid: request.amountPaid,
-      changeAmount: 0,
-      cashierSessionId: 7,
-      createdAt: '2026-07-29T10:00:00.000000Z',
-      details: request.items
-          .map(
-            (item) => PosOrderItem(
-              productId: item.product.id,
-              productName: item.product.name,
-              quantity: item.quantity,
-              unitPrice: item.product.priceAmount,
-              subtotal: item.subtotal,
-              notes: item.notes,
-            ),
-          )
-          .toList(growable: false),
-    );
-  }
-
-  @override
-  Future<List<PosOrder>> getOrders({
-    required int storeId,
-    String? date,
-    int perPage = 100,
-  }) async {
+  Future<List<PosOrder>> getOrders({required int storeId}) async {
     return _fakeOrders;
   }
 
@@ -2718,29 +2630,6 @@ Map<String, dynamic> _customCartApiResponse() {
       ],
       'subtotal': 25000,
       'total_items': 1,
-    },
-  };
-}
-
-Map<String, dynamic> _orderApiResponse() {
-  return {
-    'status': 'sukses',
-    'message': 'created',
-    'data': {
-      'id': 102,
-      'order_number': 'ORD-TEST',
-      'subtotal': 22000,
-      'discount': 0,
-      'total_amount': 22000,
-      'payment_method': 'cash',
-      'payment_status': 'paid',
-      'order_status': 'preparing',
-      'amount_paid': 22000,
-      'change_amount': 0,
-      'cashier_session_id': 7,
-      'order_type': 'take_away',
-      'created_at': '2026-07-29T10:00:00.000000Z',
-      'details': const [],
     },
   };
 }

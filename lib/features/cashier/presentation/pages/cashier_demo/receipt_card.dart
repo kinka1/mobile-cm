@@ -63,6 +63,9 @@ class _ReceiptCard extends StatelessWidget {
           ),
           const SizedBox(height: 22),
           _ReceiptLine(label: 'Order', value: order.orderNumber),
+          if (order.clientOrderNumber != null &&
+              order.clientOrderNumber != order.orderNumber)
+            _ReceiptLine(label: 'Struk', value: order.clientOrderNumber!),
           _ReceiptLine(
             label: 'Tanggal',
             value: _formatDateTime(order.createdAt),

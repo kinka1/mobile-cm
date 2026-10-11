@@ -123,16 +123,6 @@ test('domain imports only the Dart SDK and other domain files', () => {
   );
 });
 
-test('known domain exception stays allowed', () => {
-  assert.equal(
-    checkFileChange(
-      'lib/features/cashier/domain/repositories/order_repository.dart',
-      "import 'package:calon_mantoe/features/cashier/data/models/create_cash_order_request.dart';",
-    ),
-    null,
-  );
-});
-
 test('data, application and core keep their direction', () => {
   assert.equal(
     checkFileChange(

@@ -57,6 +57,9 @@ Future<List<int>> _buildPaymentReceiptBytes(
     ),
     ...generator.hr(),
     ...generator.text('Order: ${order.orderNumber}'),
+    if (order.clientOrderNumber != null &&
+        order.clientOrderNumber != order.orderNumber)
+      ...generator.text('Struk: ${order.clientOrderNumber}'),
     ...generator.text('Tanggal: ${_formatDateTime(order.createdAt)}'),
     ...generator.text('Bayar: ${_paymentLabel(order.paymentMethod)}'),
     if (tableLabel != null && tableLabel.isNotEmpty)

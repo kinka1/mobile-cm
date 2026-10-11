@@ -1,13 +1,15 @@
 import 'package:calon_mantoe/core/debug/app_logger.dart';
-import 'package:calon_mantoe/core/ids/uuid.dart';
+import 'package:calon_mantoe/core/database/database_providers.dart';
 import 'package:calon_mantoe/core/network/api_exception.dart';
 import 'package:calon_mantoe/core/network/network_providers.dart';
 import 'package:calon_mantoe/features/auth/application/auth_providers.dart';
 import 'package:calon_mantoe/features/cashier/data/repositories/api_cart_repository.dart';
-import 'package:calon_mantoe/features/cashier/data/repositories/api_order_repository.dart';
+import 'package:calon_mantoe/features/cashier/application/cashier_session_providers.dart';
+import 'package:calon_mantoe/features/cashier/data/local/local_order_repository.dart';
 import 'package:calon_mantoe/features/cashier/domain/entities/cart_item.dart';
 import 'package:calon_mantoe/features/cashier/domain/entities/cart_state.dart';
 import 'package:calon_mantoe/features/cashier/domain/entities/pos_cart.dart';
+import 'package:calon_mantoe/features/cashier/domain/entities/place_order_request.dart';
 import 'package:calon_mantoe/features/cashier/domain/entities/pos_order.dart';
 import 'package:calon_mantoe/features/cashier/domain/entities/pos_modifier.dart';
 import 'package:calon_mantoe/features/cashier/domain/entities/product.dart';
@@ -16,7 +18,10 @@ import 'package:calon_mantoe/features/cashier/domain/repositories/order_reposito
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 final orderRepositoryProvider = Provider<OrderRepository>((ref) {
-  return ApiOrderRepository(ref.watch(apiClientProvider));
+  return LocalOrderRepository(
+    ref.watch(localDatabaseProvider),
+    ref.watch(clockProvider),
+  );
 });
 
 final cartRepositoryProvider = Provider<CartRepository>((ref) {
@@ -46,13 +51,8 @@ final posOrderDetailProvider = FutureProvider.family<PosOrder, int>((
 });
 
 class CartController extends Notifier<CartState> {
-  static const _checkoutMaxAttempts = 3;
-  static const _checkoutRetryDelay = Duration(seconds: 2);
-
   int? _loadedStoreId;
-  bool _hasLocalChanges = false;
   final _deletedItemIds = <int>{};
-  String? _checkoutIdempotencyKey;
 
   @override
   CartState build() => const CartState.empty();
@@ -70,9 +70,7 @@ class CartController extends Notifier<CartState> {
       rethrow;
     }
     _loadedStoreId = storeId;
-    _hasLocalChanges = false;
     _deletedItemIds.clear();
-    _checkoutIdempotencyKey = null;
     state = state.copyWith(
       carts: carts,
       clearSelectedCart: true,
@@ -83,7 +81,6 @@ class CartController extends Notifier<CartState> {
 
   Future<void> createCart(String name) async {
     _ensureMutable();
-    _checkoutIdempotencyKey = null;
     final trimmedName = name.trim();
     if (trimmedName.isEmpty) {
       throw const ApiException('Nama cart wajib diisi.');
@@ -96,7 +93,6 @@ class CartController extends Notifier<CartState> {
           .createCart(storeId: storeId, name: trimmedName);
       final carts = [cart, ...state.carts.where((item) => item.id != cart.id)];
       _loadedStoreId = storeId;
-      _hasLocalChanges = false;
       _deletedItemIds.clear();
       state = state.copyWith(
         carts: carts,
@@ -113,9 +109,7 @@ class CartController extends Notifier<CartState> {
   Future<void> selectCart(int cartId) async {
     _ensureMutable();
     if (state.selectedCartId == cartId) return;
-    _checkoutIdempotencyKey = null;
     final cart = await ref.read(cartRepositoryProvider).getCart(cartId: cartId);
-    _hasLocalChanges = false;
     _deletedItemIds.clear();
     state = state.copyWith(
       carts: _upsertCart(state.carts, cart),
@@ -137,13 +131,11 @@ class CartController extends Notifier<CartState> {
 
   Future<void> deleteSelectedCart() async {
     _ensureMutable();
-    _checkoutIdempotencyKey = null;
     final cartId = state.selectedCartId;
     if (cartId == null) return;
     await ref.read(cartRepositoryProvider).deleteCart(cartId: cartId);
     final carts = state.carts.where((cart) => cart.id != cartId).toList();
     final selected = carts.isEmpty ? null : carts.first;
-    _hasLocalChanges = false;
     _deletedItemIds.clear();
     state = state.copyWith(
       carts: carts,
@@ -158,7 +150,6 @@ class CartController extends Notifier<CartState> {
     List<PosModifier> modifiers = const [],
   }) async {
     _ensureMutable();
-    _checkoutIdempotencyKey = null;
     AppLogger.info(
       'CART',
       'add product id=${product.id} name=${product.name} price=${product.priceAmount}',
@@ -170,7 +161,6 @@ class CartController extends Notifier<CartState> {
     );
     final index = state.items.indexWhere((item) => item.sameLineAs(nextItem));
     if (index == -1) {
-      _hasLocalChanges = true;
       state = state.copyWith(items: [...state.items, nextItem]);
       return;
     }
@@ -178,7 +168,6 @@ class CartController extends Notifier<CartState> {
     final nextItems = [...state.items];
     final item = nextItems[index];
     nextItems[index] = item.copyWith(quantity: item.quantity + 1);
-    _hasLocalChanges = true;
     state = state.copyWith(items: nextItems);
   }
 
@@ -195,7 +184,6 @@ class CartController extends Notifier<CartState> {
     if (unitPrice <= 0) {
       throw const ApiException('Nominal manual wajib lebih dari 0.');
     }
-    _checkoutIdempotencyKey = null;
     final nextItem = CartItem.custom(
       name: trimmedName,
       unitPrice: unitPrice,
@@ -204,7 +192,6 @@ class CartController extends Notifier<CartState> {
     );
     final index = state.items.indexWhere((item) => item.sameLineAs(nextItem));
     if (index == -1) {
-      _hasLocalChanges = true;
       state = state.copyWith(items: [...state.items, nextItem]);
       return;
     }
@@ -212,7 +199,6 @@ class CartController extends Notifier<CartState> {
     final nextItems = [...state.items];
     final item = nextItems[index];
     nextItems[index] = item.copyWith(quantity: item.quantity + 1);
-    _hasLocalChanges = true;
     state = state.copyWith(items: nextItems);
   }
 
@@ -220,11 +206,9 @@ class CartController extends Notifier<CartState> {
     _ensureMutable();
     final index = state.items.indexWhere((item) => item.sameLineAs(target));
     if (index == -1) return;
-    _checkoutIdempotencyKey = null;
     final nextItems = [...state.items];
     final item = nextItems[index];
     nextItems[index] = item.copyWith(quantity: item.quantity + 1);
-    _hasLocalChanges = true;
     state = state.copyWith(items: nextItems);
   }
 
@@ -244,7 +228,6 @@ class CartController extends Notifier<CartState> {
 
   Future<void> decreaseItem(CartItem target) async {
     _ensureMutable();
-    _checkoutIdempotencyKey = null;
     AppLogger.info('CART', 'decrease item product id=${target.product.id}');
     final nextItems = <CartItem>[];
     for (final item in state.items) {
@@ -256,13 +239,11 @@ class CartController extends Notifier<CartState> {
         _deletedItemIds.add(item.id!);
       }
     }
-    _hasLocalChanges = true;
     state = state.copyWith(items: nextItems);
   }
 
   void updateItemNotes(CartItem target, String notes) {
     _ensureMutable();
-    _checkoutIdempotencyKey = null;
     final trimmedNotes = notes.trim();
     final updatedItem = target.copyWith(
       notes: trimmedNotes.isEmpty ? null : trimmedNotes,
@@ -282,7 +263,6 @@ class CartController extends Notifier<CartState> {
       }
     }
     if (!merged) nextItems.add(updatedItem);
-    _hasLocalChanges = true;
     state = state.copyWith(items: nextItems);
   }
 
@@ -339,7 +319,6 @@ class CartController extends Notifier<CartState> {
         'sync response cartId=${cart.id} itemLines=${cart.items.length} totalQty=${cart.items.fold<int>(0, (total, item) => total + item.quantity)} items=${cart.items.map((item) => '${item.type}:${item.displayName}x${item.quantity}').join(',')}',
       );
       _deletedItemIds.clear();
-      _hasLocalChanges = false;
       _loadedStoreId = storeId;
       state = state.copyWith(
         carts: _upsertCart(state.carts, cart),
@@ -357,14 +336,12 @@ class CartController extends Notifier<CartState> {
 
   Future<void> clear() async {
     _ensureMutable();
-    _checkoutIdempotencyKey = null;
     AppLogger.info('CART', 'clear cart items=${state.items.length}');
     final cartId = state.selectedCartId;
     if (cartId != null && state.items.isNotEmpty) {
       await ref.read(cartRepositoryProvider).clearCartItems(cartId: cartId);
     }
     _deletedItemIds.clear();
-    _hasLocalChanges = false;
     final carts = state.carts
         .map(
           (cart) => cart.id == cartId ? cart.copyWith(items: const []) : cart,
@@ -376,8 +353,6 @@ class CartController extends Notifier<CartState> {
   void resetLocal() {
     _loadedStoreId = null;
     _deletedItemIds.clear();
-    _hasLocalChanges = false;
-    _checkoutIdempotencyKey = null;
     state = const CartState.empty();
   }
 
@@ -396,49 +371,46 @@ class CartController extends Notifier<CartState> {
     state = state.copyWith(isCheckingOut: true);
     try {
       final storeId = _storeId;
-      if (_hasLocalChanges) {
-        final cartName = _checkoutCartName(
-          orderType: orderType,
-          tableLabel: tableLabel,
-          customerName: customerName,
-        );
-        await save(name: cartName, clearAfterSave: false);
+      final session = ref.read(currentCashierSessionProvider).value;
+      final employeeId = ref
+          .read(authControllerProvider)
+          .value
+          ?.user
+          ?.employeeId;
+      if (session == null) {
+        throw const ApiException('Buka kasir terlebih dahulu di Rekap Kas.');
       }
-      final cartId = state.selectedCartId;
-      if (cartId == null) {
-        throw const ApiException('Pilih cart terlebih dahulu.');
+      if (employeeId == null) {
+        throw const ApiException('Akun ini belum terhubung dengan karyawan.');
       }
 
+      final cartId = state.selectedCartId;
       AppLogger.info(
         'CHECKOUT',
-        'submit cart checkout storeId=$storeId cartId=$cartId method=$paymentMethod total=${state.totalAmount} discount=$discount paid=$amountPaid items=${state.items.map((item) => '${item.type}:${item.displayName}x${item.quantity}').join(',')}',
+        'place order storeId=$storeId cartId=$cartId method=$paymentMethod total=${state.totalAmount} discount=$discount paid=$amountPaid items=${state.items.map((item) => '${item.type}:${item.displayName}x${item.quantity}').join(',')}',
       );
-      final idempotencyKey = _checkoutIdempotencyKey ??= newUuidV4();
-      final order = await _checkoutWithRetry(
-        cartId: cartId,
-        orderType: orderType,
-        paymentMethod: paymentMethod,
-        amountPaid: amountPaid,
-        discount: discount,
-        idempotencyKey: idempotencyKey,
-        tableLabel: tableLabel?.trim().isEmpty ?? true
-            ? null
-            : tableLabel!.trim(),
-        customerName: customerName?.trim().isEmpty ?? true
-            ? null
-            : customerName!.trim(),
-      );
-      AppLogger.info(
-        'CHECKOUT',
-        'order response id=${order.id} details=${order.details.length} totalQty=${order.details.fold<int>(0, (total, detail) => total + detail.quantity)} items=${order.details.map((detail) => '${detail.productName}x${detail.quantity}').join(',')}',
-      );
-      AppLogger.info('CHECKOUT', 'order success, clearing cart');
+      final order = await ref
+          .read(orderRepositoryProvider)
+          .placeOrder(
+            PlaceOrderRequest(
+              storeId: storeId,
+              employeeId: employeeId,
+              sessionId: session.id,
+              orderType: orderType,
+              paymentMethod: paymentMethod,
+              discount: discount,
+              amountPaid: paymentMethod == 'cash' ? amountPaid : null,
+              items: List<CartItem>.of(state.items),
+              tableLabel: tableLabel,
+              customerName: customerName,
+              savedCartId: cartId,
+            ),
+          );
+      AppLogger.info('CHECKOUT', 'order saved id=${order.id}, clearing cart');
       _loadedStoreId = storeId;
       final carts = state.carts.where((cart) => cart.id != cartId).toList();
-      final selected = carts.isEmpty ? null : carts.first;
-      _hasLocalChanges = false;
+      final selected = cartId == null || carts.isEmpty ? null : carts.first;
       _deletedItemIds.clear();
-      _checkoutIdempotencyKey = null;
       state = state.copyWith(
         carts: carts,
         selectedCartId: selected?.id,
@@ -446,74 +418,20 @@ class CartController extends Notifier<CartState> {
         items: selected?.items ?? const [],
         isCheckingOut: false,
       );
+      ref.invalidate(posOrdersProvider);
+      ref.invalidate(cashierSessionSummaryProvider(session.id));
+      ref.invalidate(cashierSessionOrdersProvider(session.id));
+      ref.invalidate(cashierSessionPrintSummaryProvider(session.id));
       return order;
     } catch (error) {
       AppLogger.error('CHECKOUT', 'order failed', error);
-      if (error is ApiException && error.statusCode == 422) {
-        _checkoutIdempotencyKey = null;
-      }
       state = state.copyWith(isCheckingOut: false);
       rethrow;
     }
   }
 
-  Future<PosOrder> _checkoutWithRetry({
-    required int cartId,
-    required String orderType,
-    required String paymentMethod,
-    required double amountPaid,
-    required double discount,
-    required String idempotencyKey,
-    String? tableLabel,
-    String? customerName,
-  }) async {
-    for (var attempt = 1; attempt <= _checkoutMaxAttempts; attempt++) {
-      try {
-        return await ref
-            .read(cartRepositoryProvider)
-            .checkout(
-              cartId: cartId,
-              orderType: orderType,
-              paymentMethod: paymentMethod,
-              amountPaid: amountPaid,
-              discount: discount,
-              idempotencyKey: idempotencyKey,
-              tableLabel: tableLabel,
-              customerName: customerName,
-            );
-      } on ApiException catch (error) {
-        final retryable = error.statusCode == 409 || error.statusCode == null;
-        if (!retryable || attempt == _checkoutMaxAttempts) rethrow;
-        AppLogger.info(
-          'CHECKOUT',
-          'retry checkout attempt=${attempt + 1}/$_checkoutMaxAttempts status=${error.statusCode ?? 'network'} key=$idempotencyKey',
-        );
-        await Future<void>.delayed(_checkoutRetryDelay);
-      }
-    }
-    throw const ApiException('Checkout gagal diproses.');
-  }
-
   Future<PosOrder> checkoutCash() {
     return checkout(paymentMethod: 'cash', amountPaid: state.totalAmount);
-  }
-
-  String? _checkoutCartName({
-    required String orderType,
-    String? tableLabel,
-    String? customerName,
-  }) {
-    final trimmedCustomerName = customerName?.trim();
-    if (trimmedCustomerName != null && trimmedCustomerName.isNotEmpty) {
-      return trimmedCustomerName;
-    }
-    final trimmedTableLabel = tableLabel?.trim();
-    if (orderType == 'dine_in_cashier' &&
-        trimmedTableLabel != null &&
-        trimmedTableLabel.isNotEmpty) {
-      return trimmedTableLabel;
-    }
-    return null;
   }
 
   int get _storeId {

@@ -42,10 +42,9 @@ These must keep holding after any change. Most are enforced by the backend too; 
 3. Checkout needs an open cashier session for the store. One employee can have only one `open` session per store. Without a session, **Bayar** sends the cashier to Rekap Kas. Logout is blocked while a session is open.
 4. **Payment methods:** `cash`, `transfer` and `qris`. Transfer and QRIS are only *recorded*: the cashier confirms the payment outside the app. There is no gateway, no webhook and no QR generation. `amount_paid` is sent only for cash, must be ≥ the total, and change = paid − total.
 5. **Checkout flow** (`CartController.checkout`):
-   - Sync the cart (`PUT /pos/carts/{id}/items`, which replaces all items).
-   - Then `POST /pos/carts/{id}/checkout` with a UUID v4 idempotency key.
-   - On HTTP 409 or a network error, retry up to 3 times with the **same** key.
-   - Drop the key after success, after a 422, or when the cart changes.
+   - Validate, then save the order, its items and an outbox entry locally in one transaction (`LocalOrderRepository.placeOrder`).
+   - The order takes a temporary number `T{storeId}-{yyMMdd}-{seq}` and checkout returns at once.
+   - Sync to `POST /pos/sync` happens in the background. The idempotency key is the order's `local_id`.
    - Never mutate the cart while a save or checkout is in flight.
 6. A checked-out order is `paid` and `preparing`, and the backend deducts stock. A `completed` order cannot change status.
 7. **Money and time:**
@@ -133,7 +132,6 @@ Each feature under `lib/features/<feature>/` (`auth`, `cashier`, `products`, `st
 
 ### Known exceptions (existing debt — don't copy, don't expand)
 
-- `cashier/domain/repositories/order_repository.dart` imports `data/models/create_cash_order_request.dart`. The guard allowlists exactly this import.
 - Some logic still sits in widgets:
   - payment totals, discount and change in `payment_screen.dart`;
   - store-switch orchestration in `store_selector.dart`;
@@ -176,7 +174,7 @@ flutter run                      # needs a reachable API_BASE_URL (see .env)
 dart format .
 flutter analyze
 flutter test
-flutter test --plain-name 'cart checkout sends idempotency key'   # single test
+flutter test --plain-name 'cart sync sends final items with put request'   # single test
 flutter build apk --debug
 node --test .agents/policy/      # guard rule tests
 ```
