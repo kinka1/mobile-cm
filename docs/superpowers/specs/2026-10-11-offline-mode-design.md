@@ -190,7 +190,10 @@ Hanya satu putaran sinkron yang berjalan dalam satu waktu.
 **Satu putaran:**
 1. Kembalikan entri `in_flight` yang tertinggal (aplikasi ditutup paksa) ke `pending`.
 2. Ambil sampai 20 entri `pending` yang `next_attempt_at`-nya sudah lewat, urut berdasarkan `id`. Lewati entri yang sesinya masih menunggu `session_open`, dan entri `session_close` yang data sesinya belum habis.
-3. Tandai entri itu `in_flight`, lalu kirim dalam satu request `POST /pos/sync` dengan timeout 30 detik.
+3. Tandai entri itu `in_flight`, lalu kirim dalam satu request `POST /pos/sync` dengan timeout 30 detik:
+   - `store_id` toko aktif berada di level atas;
+   - setiap payload dikirim persis seperti yang disimpan saat transaksi;
+   - `session_server_id` ditambahkan bila sesi sudah punya ID server.
 4. Terapkan hasil per entri (tabel di bawah) dalam transaksi database.
 5. Ulangi sampai antrian habis atau jaringan gagal.
 
@@ -220,16 +223,18 @@ Catatan keuangan tidak pernah dihapus diam-diam.
 ## 9. Kontrak backend
 
 ### `POST /api/pos/sync`
-Endpoint ini wajib di bawah `auth:sanctum`.
+Endpoint ini wajib di bawah `auth:sanctum`. Kontrak lengkap dan langkah implementasinya ada di `2026-10-11-offline-mode-backend-guide.md`; kalau ada perbedaan, panduan itu yang berlaku.
 
 Request (maksimal 20 entri, diproses berurutan):
+- `store_id` di level atas wajib diisi, karena middleware akses toko membacanya dari sana.
+- Order, uang masuk/keluar, dan tutup sesi membawa `session_server_id` bila tablet sudah mengetahuinya. Ini berlaku untuk sesi yang ditarik dari server atau yang sudah tersinkron.
 
 ```json
-{ "entries": [
+{ "store_id": 1, "entries": [
   { "local_id": "8f1c…", "type": "session_open",
     "payload": { "store_id": 1, "employee_id": 3, "opening_cash": 500000, "opening_notes": null, "opened_at": "2026-10-11T01:02:03Z" } },
   { "local_id": "a77e…", "type": "order",
-    "payload": { "session_local_id": "8f1c…", "store_id": 1, "employee_id": 3,
+    "payload": { "session_local_id": "8f1c…", "session_server_id": null, "store_id": 1, "employee_id": 3,
       "client_order_number": "T1-261011-0042", "ordered_at": "2026-10-11T01:10:00Z",
       "order_type": "takeaway", "table_label": null, "customer_name": null,
       "payment_method": "cash", "subtotal": 22000, "discount": 0, "total": 22000,
@@ -237,10 +242,10 @@ Request (maksimal 20 entri, diproses berurutan):
       "items": [ { "type": "menu", "product_id": 10, "name": "Jeruk Yakult", "unit_price": 11000,
                    "quantity": 2, "notes": "less ice", "modifiers": [] } ] } },
   { "local_id": "c3d0…", "type": "cash_movement",
-    "payload": { "session_local_id": "8f1c…", "type": "cash_out", "amount": 20000,
+    "payload": { "session_local_id": "8f1c…", "session_server_id": null, "type": "cash_out", "amount": 20000,
       "category": "Operasional", "description": "Beli kantong plastik", "created_at": "2026-10-11T02:00:00Z" } },
   { "local_id": "e9b2…", "type": "session_close",
-    "payload": { "session_local_id": "8f1c…", "closing_cash": 552000, "closing_notes": null,
+    "payload": { "session_local_id": "8f1c…", "session_server_id": null, "closing_cash": 552000, "closing_notes": null,
       "closed_at": "2026-10-11T10:00:00Z",
       "client_summary": { "expected_cash": 552000, "cash_sales": 72000, "non_cash_sales": 0,
                           "cash_in": 0, "cash_out": 20000, "order_count": 3 } } }
@@ -269,14 +274,14 @@ Respons 200, berisi hasil per entri:
 
 | Aturan | Rincian |
 |---|---|
-| Anti-dobel | Tabel `pos_sync_entries` (`local_id` unik, `type`, `store_id`, `result` json, `processed_at`). `local_id` yang sudah ada mengembalikan hasil tersimpan dengan `duplicate: true` |
-| Transaksi | Setiap entri diproses dalam satu transaksi database. Entri ditolak tidak membatalkan entri lain; error 5xx menghentikan sisa batch |
+| Anti-dobel | Tabel `pos_sync_entries` (`local_id` unik, `type`, `store_id`, hash payload, `result` json, `processed_at`). `local_id` yang sudah ada mengembalikan hasil tersimpan dengan `duplicate: true`. `local_id` yang dipakai untuk payload berbeda ditolak `local_id_reused`. Hanya hasil `ok` yang disimpan, sehingga entri yang ditolak bisa dicoba lagi setelah masalahnya diperbaiki |
+| Transaksi | Setiap entri diproses dalam satu transaksi database. Entri ditolak tidak membatalkan entri lain. Error tak terduga membuat entri itu dan semua sesudahnya mendapat `retry` / `server_error` dalam respons 200 |
 | Akses | User dari token wajib punya akses ke `store_id`, dan `employee_id` harus milik toko itu |
 | Harga | Harga, diskon, dan total dari tablet disimpan apa adanya. Selisih dengan harga server saat ini ditandai `price_mismatch` |
-| Stok | Tetap dikurangi dan boleh minus; item yang minus ditandai untuk laporan stok |
+| Stok | Tetap dikurangi dan boleh minus, tanpa cek ketersediaan. Produk yang minus muncul di laporan stok rendah yang sudah ada |
 | Nomor order | Server membuat `ORD-…` seperti sekarang dan menyimpan `client_order_number`. Pencarian order (`GET /pos/orders`) juga mencocokkan `client_order_number` |
 | Status order | Sama seperti checkout sekarang: `paid` dan `preparing` |
-| Waktu | `ordered_at` dari tablet dipakai untuk laporan; `created_at` tetap waktu diterima server |
+| Waktu | `ordered_at` dari tablet disimpan di kolom `orders.order_date` yang sudah ada (zona Asia/Jakarta); `created_at` tetap waktu diterima server |
 | Buka sesi | Ditolak `session_conflict` kalau karyawan itu masih punya sesi lain yang terbuka di toko yang sama |
 | Sesi belum dikenal | Data yang merujuk `session_local_id` yang belum ada mendapat `status: "retry"` dan `code: "session_unknown"` |
 | Tutup sesi | Server menghitung ulang rekap. Kalau berbeda dari `client_summary`, sesi tetap ditutup dengan tanda `summary_mismatch` |
@@ -284,9 +289,11 @@ Respons 200, berisi hasil per entri:
 ### Perubahan tabel
 - Baru: `pos_sync_entries`.
 - `cashier_sessions`: tambah `client_id` (uuid, unik), `client_summary` (json), dan `summary_mismatch` (bool).
-- `orders`: tambah `client_id` (uuid, unik), `client_order_number` (terindeks), `ordered_at`, dan `price_mismatch` (bool).
-- `order_items`: pastikan nama dan harga saat dijual tersimpan, termasuk untuk item manual.
-- `cash_movements`: tambah `client_id` (uuid, unik).
+- `orders`: tambah `client_id` (uuid, unik), `client_order_number` (terindeks), dan `price_mismatch` (bool).
+- `order_details`: sudah menyimpan `item_name` dan `unit_price`, termasuk untuk item manual; tidak berubah.
+- `cashier_cash_movements`: tambah `client_id` (uuid, unik).
+- Pembayaran (dibayar dan kembalian) disimpan di tabel `payments` seperti sekarang.
+- `GET /pos/orders` mendapat parameter `search` yang mencocokkan `order_number` dan `client_order_number`.
 
 ### Kompatibilitas
 - `/pos/carts/*`, `/pos/cashier-orders`, dan endpoint buka/tutup sesi yang lama tetap ada selama masa peralihan.
