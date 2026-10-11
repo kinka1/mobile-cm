@@ -7,20 +7,30 @@ class HistoryScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final orders = ref.watch(posOrdersProvider);
+    final orders = ref.watch(filteredPosOrdersProvider);
+    final searching = ref.watch(orderSearchQueryProvider).trim().isNotEmpty;
 
     return Column(
       children: [
         const _TopBar(title: 'Riwayat Transaksi'),
         const _SegmentedTabs(labels: ['Transaksi', 'Kasbon'], selectedIndex: 0),
-        const Padding(
-          padding: EdgeInsets.all(24),
-          child: _SearchField(hint: 'Cari nomor transaksi atau pelanggan'),
+        Padding(
+          padding: const EdgeInsets.all(24),
+          child: _SearchField(
+            hint: 'Cari nomor transaksi atau pelanggan',
+            onChanged: (query) =>
+                ref.read(orderSearchQueryProvider.notifier).set(query),
+          ),
         ),
         Expanded(
           child: orders.when(
-            data: (items) =>
-                _OrderHistoryList(orders: items, onOpenDetail: onOpenDetail),
+            data: (items) => _OrderHistoryList(
+              orders: items,
+              onOpenDetail: onOpenDetail,
+              emptyMessage: searching
+                  ? 'Transaksi tidak ditemukan.'
+                  : 'Belum ada transaksi.',
+            ),
             error: (error, _) => _CenteredMessage(
               message: error.toString(),
               onRetry: () => ref.invalidate(posOrdersProvider),
@@ -34,15 +44,20 @@ class HistoryScreen extends ConsumerWidget {
 }
 
 class _OrderHistoryList extends StatelessWidget {
-  const _OrderHistoryList({required this.orders, required this.onOpenDetail});
+  const _OrderHistoryList({
+    required this.orders,
+    required this.onOpenDetail,
+    required this.emptyMessage,
+  });
 
   final List<PosOrder> orders;
   final ValueChanged<int> onOpenDetail;
+  final String emptyMessage;
 
   @override
   Widget build(BuildContext context) {
     if (orders.isEmpty) {
-      return const _CenteredMessage(message: 'Belum ada transaksi.');
+      return _CenteredMessage(message: emptyMessage);
     }
 
     final grouped = _groupOrdersByDate(orders);
@@ -62,6 +77,7 @@ class _OrderHistoryList extends StatelessWidget {
             _TransactionTile(
               onTap: () => onOpenDetail(order.id),
               code: order.orderNumber,
+              receiptNumber: _temporaryReceiptNumber(order),
               method: _paymentLabel(order.paymentMethod),
               amount: _formatRupiah(order.totalAmount),
               time: _formatTime(order.createdAt),
@@ -137,6 +153,7 @@ class _OrderDetailContent extends ConsumerWidget {
       error: (_, _) => null,
       loading: () => null,
     );
+    final receiptNumber = _temporaryReceiptNumber(order);
 
     return ListView(
       padding: EdgeInsets.zero,
@@ -148,6 +165,8 @@ class _OrderDetailContent extends ConsumerWidget {
               value: order.orderNumber,
               bold: true,
             ),
+            if (receiptNumber != null)
+              _InfoRow(label: 'Struk', value: receiptNumber),
             _InfoRow(label: 'Tanggal', value: _formatDateTime(order.createdAt)),
             _InfoRow(
               label: 'Metode Pembayaran',

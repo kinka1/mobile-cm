@@ -50,6 +50,47 @@ final posOrdersProvider = FutureProvider<List<PosOrder>>((ref) {
   return ref.watch(orderRepositoryProvider).getOrders(storeId: storeId);
 });
 
+/// What the cashier typed in the Riwayat search field. It resets when
+/// Riwayat closes.
+final orderSearchQueryProvider =
+    NotifierProvider.autoDispose<OrderSearchQueryController, String>(
+      OrderSearchQueryController.new,
+    );
+
+class OrderSearchQueryController extends Notifier<String> {
+  @override
+  String build() => '';
+
+  void set(String query) => state = query;
+}
+
+/// Whether [order] matches the Riwayat search [query]: its order number,
+/// its temporary receipt number or its customer name contains it, ignoring
+/// case. An empty query matches everything.
+bool matchesOrderSearch(PosOrder order, String query) {
+  final needle = query.trim().toLowerCase();
+  if (needle.isEmpty) return true;
+  return [
+    order.orderNumber,
+    order.clientOrderNumber,
+    order.customerName,
+  ].any((field) => field != null && field.toLowerCase().contains(needle));
+}
+
+/// The Riwayat list: [posOrdersProvider] filtered by
+/// [orderSearchQueryProvider].
+final filteredPosOrdersProvider =
+    Provider.autoDispose<AsyncValue<List<PosOrder>>>((ref) {
+      final query = ref.watch(orderSearchQueryProvider);
+      return ref
+          .watch(posOrdersProvider)
+          .whenData(
+            (orders) => orders
+                .where((order) => matchesOrderSearch(order, query))
+                .toList(growable: false),
+          );
+    });
+
 final posOrderDetailProvider = FutureProvider.family<PosOrder, int>((
   ref,
   orderId,

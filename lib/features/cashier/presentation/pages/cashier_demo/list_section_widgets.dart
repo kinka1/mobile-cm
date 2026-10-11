@@ -44,11 +44,16 @@ class _TransactionTile extends StatelessWidget {
     required this.method,
     required this.amount,
     required this.time,
+    this.receiptNumber,
     this.syncState = SyncState.synced,
   });
 
   final VoidCallback onTap;
   final String code;
+
+  /// The temporary number printed on the receipt, when it differs from
+  /// [code].
+  final String? receiptNumber;
   final String method;
   final String amount;
   final String time;
@@ -60,7 +65,19 @@ class _TransactionTile extends StatelessWidget {
       onTap: onTap,
       contentPadding: const EdgeInsets.symmetric(horizontal: 28, vertical: 12),
       leading: const Icon(Icons.receipt_long_outlined, color: AppColors.ink),
-      title: Text(code, style: _Styles.heading),
+      title: receiptNumber == null
+          ? Text(code, style: _Styles.heading)
+          : Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(code, style: _Styles.heading),
+                Text(
+                  'Struk: $receiptNumber',
+                  style: const TextStyle(color: AppColors.muted),
+                ),
+              ],
+            ),
       subtitle: _WithSyncMarker(
         syncState: syncState,
         child: Text(method, style: const TextStyle(color: AppColors.ink)),

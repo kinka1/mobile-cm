@@ -1057,6 +1057,85 @@ void main() {
     expect(find.text('Cetak Struk'), findsOneWidget);
   });
 
+  testWidgets('Riwayat finds an order by its temporary number', (tester) async {
+    tester.view.physicalSize = const Size(1200, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    PosOrder order(int id, String number, String temporary, String customer) {
+      return PosOrder(
+        id: id,
+        orderNumber: number,
+        clientOrderNumber: temporary,
+        customerName: customer,
+        subtotal: 22000,
+        discount: 0,
+        totalAmount: 22000,
+        paymentMethod: 'cash',
+        paymentStatus: 'paid',
+        orderStatus: 'preparing',
+        cashierSessionId: 7,
+        createdAt: '2026-10-11T03:00:00.000Z',
+        details: const [],
+      );
+    }
+
+    await tester.pumpWidget(
+      _testApp(
+        orderRepository: _FakeOrderRepository(
+          orders: [
+            // Synced: the server number replaced the temporary one.
+            order(1, 'ORD-20261011-0001', 'T1-261011-0001', 'Andi'),
+            order(2, 'ORD-20261011-0002', 'T1-261011-0002', 'Budi'),
+            // Not synced yet: both numbers are the temporary one.
+            order(3, 'T1-261011-0003', 'T1-261011-0003', 'Citra'),
+          ],
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byIcon(Icons.receipt_long_outlined).first);
+    await tester.pumpAndSettle();
+
+    expect(find.text('Struk: T1-261011-0001'), findsOneWidget);
+    expect(find.text('Struk: T1-261011-0002'), findsOneWidget);
+    expect(find.text('Struk: T1-261011-0003'), findsNothing);
+
+    final search = find.widgetWithText(
+      TextField,
+      'Cari nomor transaksi atau pelanggan',
+    );
+    await tester.enterText(search, 't1-261011-0001');
+    await tester.pumpAndSettle();
+    expect(find.text('ORD-20261011-0001'), findsOneWidget);
+    expect(find.text('ORD-20261011-0002'), findsNothing);
+    expect(find.text('T1-261011-0003'), findsNothing);
+
+    await tester.enterText(search, 'BUDI');
+    await tester.pumpAndSettle();
+    expect(find.text('ORD-20261011-0002'), findsOneWidget);
+    expect(find.text('ORD-20261011-0001'), findsNothing);
+
+    await tester.enterText(search, 'ord-20261011-0001');
+    await tester.pumpAndSettle();
+    expect(find.text('ORD-20261011-0001'), findsOneWidget);
+    expect(find.text('ORD-20261011-0002'), findsNothing);
+
+    await tester.enterText(search, 'tidak ada');
+    await tester.pumpAndSettle();
+    expect(find.text('Transaksi tidak ditemukan.'), findsOneWidget);
+
+    await tester.enterText(search, '0001');
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('ORD-20261011-0001'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Detail Transaksi'), findsOneWidget);
+    expect(find.text('Struk'), findsOneWidget);
+    expect(find.text('T1-261011-0001'), findsOneWidget);
+  });
+
   testWidgets('prints receipt from transaction detail', (tester) async {
     tester.view.physicalSize = const Size(1200, 800);
     tester.view.devicePixelRatio = 1;

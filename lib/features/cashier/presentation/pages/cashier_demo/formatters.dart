@@ -14,6 +14,14 @@ String _formatRupiah(double value) {
   return rounded < 0 ? '-Rp$buffer' : 'Rp$buffer';
 }
 
+/// The temporary number the receipt was printed with, once the order has a
+/// different final number; null otherwise.
+String? _temporaryReceiptNumber(PosOrder order) {
+  final temporary = order.clientOrderNumber;
+  if (temporary == null || temporary == order.orderNumber) return null;
+  return temporary;
+}
+
 double _parseMoney(String value) {
   final normalized = value.replaceAll('.', '').replaceAll(',', '').trim();
   if (normalized.isEmpty) return 0;
