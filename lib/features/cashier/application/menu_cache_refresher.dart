@@ -3,15 +3,27 @@ import 'package:calon_mantoe/features/cashier/data/repositories/api_menu_reposit
 
 /// Downloads the whole menu for a store and stores it in the local cache.
 class MenuCacheRefresher {
-  const MenuCacheRefresher(this._api, this._store, this._now);
+  MenuCacheRefresher(this._api, this._store, this._now);
 
   final ApiMenuRepository _api;
   final MenuCacheStore _store;
   final DateTime Function() _now;
+  final _inFlight = <int, Future<void>>{};
 
   /// Fetches every page and the categories first, then replaces the cache.
   /// A failure leaves the previous cache untouched and is rethrown.
-  Future<void> refresh(int storeId) async {
+  /// Callers that arrive while a refresh of the same store is running share it.
+  Future<void> refresh(int storeId) {
+    final running = _inFlight[storeId];
+    if (running != null) return running;
+    final future = _download(storeId).whenComplete(() {
+      _inFlight.remove(storeId);
+    });
+    _inFlight[storeId] = future;
+    return future;
+  }
+
+  Future<void> _download(int storeId) async {
     final products = <Map<String, dynamic>>[];
     var page = 1;
     int lastPage;

@@ -1,6 +1,5 @@
 import 'package:calon_mantoe/core/database/database_providers.dart';
 import 'package:calon_mantoe/core/debug/app_logger.dart';
-import 'package:calon_mantoe/core/network/api_exception.dart';
 import 'package:calon_mantoe/core/network/network_providers.dart';
 import 'package:calon_mantoe/features/auth/application/auth_providers.dart';
 import 'package:calon_mantoe/features/cashier/application/menu_cache_refresher.dart';
@@ -132,8 +131,12 @@ class MenuRefreshController extends Notifier<void> {
   Future<void> refreshQuietly() async {
     try {
       await refresh();
-    } on ApiException catch (error) {
-      AppLogger.error('MENU', 'Gagal menyegarkan cache menu', error.message);
+    } catch (error, stackTrace) {
+      AppLogger.error(
+        'MENU',
+        'Gagal menyegarkan cache menu',
+        '$error\n$stackTrace',
+      );
     }
   }
 

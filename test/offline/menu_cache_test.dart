@@ -1,10 +1,12 @@
 import 'package:calon_mantoe/core/network/api_exception.dart';
 import 'package:calon_mantoe/features/cashier/application/menu_cache_refresher.dart';
+import 'package:calon_mantoe/features/cashier/application/menu_providers.dart';
 import 'package:calon_mantoe/features/cashier/data/local/cached_menu_repository.dart';
 import 'package:calon_mantoe/features/cashier/data/local/local_mappers.dart';
 import 'package:calon_mantoe/features/cashier/data/local/menu_cache_store.dart';
 import 'package:calon_mantoe/features/cashier/data/repositories/api_menu_repository.dart';
 import 'package:calon_mantoe/features/cashier/domain/entities/product_category.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'test_database.dart';
@@ -56,6 +58,14 @@ class _FakeApi implements ApiMenuRepository {
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _ThrowingRefresher implements MenuCacheRefresher {
+  @override
+  Future<void> refresh(int storeId) async => throw StateError('rusak');
+
+  @override
+  Future<void> ensureFilled(int storeId) async {}
 }
 
 void main() {
@@ -183,6 +193,35 @@ void main() {
 
     api.error = const ApiException('Tidak ada koneksi.');
     await expectLater(refresher.ensureFilled(2), throwsA(isA<ApiException>()));
+  });
+
+  test('concurrent ensureFilled calls share one refresh', () async {
+    final store = MenuCacheStore(await openTestDatabase());
+    final api = _FakeApi(
+      pages: [
+        [_product(1, 'Kopi', 1)],
+      ],
+    );
+    final refresher = MenuCacheRefresher(api, store, () => _now);
+
+    await Future.wait([refresher.ensureFilled(1), refresher.ensureFilled(1)]);
+
+    expect(api.fetchCount, 1);
+    await refresher.refresh(1);
+    expect(api.fetchCount, 2);
+  });
+
+  test('refreshQuietly completes when the refresh throws anything', () async {
+    final container = ProviderContainer(
+      overrides: [
+        menuCacheRefresherProvider.overrideWithValue(_ThrowingRefresher()),
+      ],
+    );
+    addTearDown(container.dispose);
+
+    await container
+        .read(menuRefreshControllerProvider.notifier)
+        .refreshQuietly();
   });
 
   test('formatters match the menu model output', () {

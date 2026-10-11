@@ -16,6 +16,11 @@ class TransactionScreen extends ConsumerWidget {
       await ref.read(menuRefreshControllerProvider.notifier).refresh();
     } on ApiException catch (error) {
       messenger.showSnackBar(SnackBar(content: Text(error.message)));
+    } catch (error, stackTrace) {
+      AppLogger.error('MENU', 'Gagal menyegarkan menu', '$error\n$stackTrace');
+      messenger.showSnackBar(
+        const SnackBar(content: Text('Gagal memperbarui menu. Coba lagi.')),
+      );
     }
     ref.invalidate(currentCashierSessionProvider);
     await ref.read(cartControllerProvider.notifier).load(force: true);
