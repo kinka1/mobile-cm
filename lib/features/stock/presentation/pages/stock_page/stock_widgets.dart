@@ -408,7 +408,6 @@ class _StockTopBar extends StatelessWidget {
             ),
             const SizedBox(width: 8),
             Expanded(
-              flex: 3,
               child: Text(
                 title,
                 maxLines: 1,
@@ -421,7 +420,6 @@ class _StockTopBar extends StatelessWidget {
               ),
             ),
             const Flexible(
-              flex: 2,
               child: Align(
                 alignment: Alignment.centerRight,
                 child: SyncStatusIndicator(),

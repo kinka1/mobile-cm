@@ -10,13 +10,37 @@ const _iconSize = 20.0;
 const _gap = 6.0;
 const _groupGap = 10.0;
 
+/// How much of the sync state fits a slot.
+enum SyncIndicatorMode {
+  /// Status words plus "{n} perlu perhatian".
+  full,
+
+  /// Status words plus the red attention icon with its count.
+  medium,
+
+  /// Icons only.
+  iconsOnly,
+}
+
+/// Picks the richest mode whose width fits [slotWidth]. Words are preferred
+/// over the attention text: the status words stay until they themselves no
+/// longer fit.
+SyncIndicatorMode syncIndicatorMode({
+  required double slotWidth,
+  required double fullWidth,
+  required double mediumWidth,
+}) {
+  if (slotWidth >= fullWidth) return SyncIndicatorMode.full;
+  if (slotWidth >= mediumWidth) return SyncIndicatorMode.medium;
+  return SyncIndicatorMode.iconsOnly;
+}
+
 /// Shows the sync state in a top bar. Tapping opens the sync panel.
 ///
 /// It needs a bounded slot (for example a `Flexible` in a `Row`); the slot is
-/// the only thing that decides the mode. When icon
-/// and label fit that slot at normal size it shows both; otherwise it shows
-/// the icons only and keeps the words in a tooltip and the semantics. The
-/// label is never scaled down.
+/// the only thing that decides the mode (see [syncIndicatorMode]). Nothing is
+/// ever scaled. In the narrowest slots only the attention icon is kept. The
+/// full text always stays in the tooltip and the semantics.
 class SyncStatusIndicator extends ConsumerWidget {
   const SyncStatusIndicator({super.key});
 
@@ -24,9 +48,8 @@ class SyncStatusIndicator extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final status = ref.watch(syncControllerProvider);
     final (icon, color) = _stateOf(status);
-    final attention = status.failed > 0
-        ? '${status.failed} perlu perhatian'
-        : null;
+    final failed = status.failed;
+    final attention = failed > 0 ? '$failed perlu perhatian' : null;
     final semanticsLabel = attention == null
         ? status.label
         : '${status.label}. $attention';
@@ -38,43 +61,37 @@ class SyncStatusIndicator extends ConsumerWidget {
 
     return LayoutBuilder(
       builder: (context, constraints) {
-        final fullWidth =
+        final statusWidth =
             _padding * 2 +
             _iconSize +
             _gap +
-            _textWidth(context, status.label, labelStyle) +
-            (attention == null
-                ? 0
-                : _groupGap +
-                      _iconSize +
-                      _gap +
-                      _textWidth(context, attention, attentionStyle));
-        final showLabels = constraints.maxWidth >= fullWidth;
-
-        // Icons only: if even they exceed the slot they shrink (the words are
-        // never scaled).
-        final content = Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(icon, size: _iconSize, color: color),
-            if (showLabels) ...[
-              const SizedBox(width: _gap),
-              Text(status.label, maxLines: 1, style: labelStyle),
-            ],
-            if (attention != null) ...[
-              const SizedBox(width: _groupGap),
-              const Icon(
-                Icons.error_outline,
-                size: _iconSize,
-                color: AppColors.red,
-              ),
-              if (showLabels) ...[
-                const SizedBox(width: _gap),
-                Text(attention, maxLines: 1, style: attentionStyle),
-              ],
-            ],
-          ],
+            _textWidth(context, status.label, labelStyle);
+        final attentionGroup = _groupGap + _iconSize + _gap;
+        final mode = syncIndicatorMode(
+          slotWidth: constraints.maxWidth,
+          fullWidth: attention == null
+              ? statusWidth
+              : statusWidth +
+                    attentionGroup +
+                    _textWidth(context, attention, attentionStyle),
+          mediumWidth: attention == null
+              ? statusWidth
+              : statusWidth +
+                    attentionGroup +
+                    _textWidth(context, '$failed', attentionStyle),
         );
+        final showStatusWords = mode != SyncIndicatorMode.iconsOnly;
+        // Too narrow even for both icons: keep only the one that matters
+        // most, the attention icon.
+        final attentionIconOnly =
+            mode == SyncIndicatorMode.iconsOnly &&
+            attention != null &&
+            constraints.maxWidth < _padding * 2 + _iconSize * 2 + _groupGap;
+        final attentionText = switch (mode) {
+          SyncIndicatorMode.full => attention,
+          SyncIndicatorMode.medium => '$failed',
+          SyncIndicatorMode.iconsOnly => null,
+        };
 
         return Semantics(
           button: true,
@@ -90,9 +107,29 @@ class SyncStatusIndicator extends ConsumerWidget {
                   horizontal: _padding,
                   vertical: 8,
                 ),
-                child: showLabels
-                    ? content
-                    : FittedBox(fit: BoxFit.scaleDown, child: content),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (!attentionIconOnly)
+                      Icon(icon, size: _iconSize, color: color),
+                    if (showStatusWords) ...[
+                      const SizedBox(width: _gap),
+                      Text(status.label, maxLines: 1, style: labelStyle),
+                    ],
+                    if (attention != null) ...[
+                      if (!attentionIconOnly) const SizedBox(width: _groupGap),
+                      const Icon(
+                        Icons.error_outline,
+                        size: _iconSize,
+                        color: AppColors.red,
+                      ),
+                      if (attentionText != null) ...[
+                        const SizedBox(width: _gap),
+                        Text(attentionText, maxLines: 1, style: attentionStyle),
+                      ],
+                    ],
+                  ],
+                ),
               ),
             ),
           ),

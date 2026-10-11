@@ -254,7 +254,6 @@ class _ProductTopBar extends StatelessWidget {
                 ),
                 const SizedBox(width: 8),
                 Expanded(
-                  flex: 3,
                   child: Text(
                     showDeleted ? 'Produk Terhapus' : 'Produk',
                     maxLines: 1,
@@ -263,7 +262,6 @@ class _ProductTopBar extends StatelessWidget {
                   ),
                 ),
                 const Flexible(
-                  flex: 2,
                   child: Align(
                     alignment: Alignment.centerRight,
                     child: SyncStatusIndicator(),

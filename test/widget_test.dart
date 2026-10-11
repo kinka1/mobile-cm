@@ -1477,7 +1477,7 @@ void main() {
           for (final error in errors) {
             final text = error.toString();
             expect(text, contains('overflowed by'));
-            expect(text, contains('cart_screen.dart'));
+            expect(text, contains('cart_screen.dart:206:'));
             expect(text, isNot(contains('sync_')));
           }
         }
@@ -1496,44 +1496,100 @@ void main() {
     }
   }
 
-  testWidgets('sync indicator drops the words, not the size, in a tight slot', (
-    tester,
-  ) async {
-    await tester.pumpWidget(
-      ProviderScope(
-        overrides: [
-          syncControllerProvider.overrideWith(
-            () => _FakeSyncController(
-              status: const SyncStatus(
-                network: NetworkState.offline,
-                pending: 12,
-                failed: 2,
+  group('sync indicator modes', () {
+    test('syncIndicatorMode prefers words over the attention text', () {
+      SyncIndicatorMode mode(double slot) =>
+          syncIndicatorMode(slotWidth: slot, fullWidth: 300, mediumWidth: 200);
+
+      expect(mode(300), SyncIndicatorMode.full);
+      expect(mode(500), SyncIndicatorMode.full);
+      expect(mode(299.9), SyncIndicatorMode.medium);
+      expect(mode(200), SyncIndicatorMode.medium);
+      expect(mode(199.9), SyncIndicatorMode.iconsOnly);
+      expect(mode(0), SyncIndicatorMode.iconsOnly);
+    });
+
+    test('without attention full and medium are the same width', () {
+      expect(
+        syncIndicatorMode(slotWidth: 250, fullWidth: 250, mediumWidth: 250),
+        SyncIndicatorMode.full,
+      );
+      expect(
+        syncIndicatorMode(slotWidth: 249, fullWidth: 250, mediumWidth: 250),
+        SyncIndicatorMode.iconsOnly,
+      );
+    });
+
+    // Ahem: label 21 glyphs of 14 px; full width about 616, medium about 392,
+    // both icons 70.
+    Future<void> pumpSlot(WidgetTester tester, double slot) async {
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            syncControllerProvider.overrideWith(
+              () => _FakeSyncController(
+                status: const SyncStatus(
+                  network: NetworkState.offline,
+                  pending: 12,
+                  failed: 2,
+                ),
+              ),
+            ),
+          ],
+          child: MaterialApp(
+            home: Scaffold(
+              body: Center(
+                child: SizedBox(
+                  width: slot,
+                  child: const Align(
+                    alignment: Alignment.centerRight,
+                    child: SyncStatusIndicator(),
+                  ),
+                ),
               ),
             ),
           ),
-        ],
-        child: const MaterialApp(
-          home: Scaffold(
-            body: Row(
-              children: [
-                Expanded(child: Align(child: SyncStatusIndicator())),
-                SizedBox(width: 300),
-              ],
-            ),
-          ),
         ),
-      ),
-    );
-    await tester.pump();
+      );
+      await tester.pump();
+    }
 
-    expect(find.text('Offline · 12 menunggu'), findsNothing);
-    expect(find.byIcon(Icons.cloud_off_outlined), findsOneWidget);
-    expect(find.byIcon(Icons.error_outline), findsOneWidget);
-    expect(
-      find.byTooltip('Offline · 12 menunggu. 2 perlu perhatian'),
-      findsOne,
-    );
-    expect(tester.takeException(), isNull);
+    const tooltip = 'Offline · 12 menunggu. 2 perlu perhatian';
+
+    testWidgets('full slot shows both texts', (tester) async {
+      await pumpSlot(tester, 700);
+      expect(find.text('Offline · 12 menunggu'), findsOneWidget);
+      expect(find.text('2 perlu perhatian'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('medium slot keeps the words and shows only the count', (
+      tester,
+    ) async {
+      await pumpSlot(tester, 420);
+      expect(find.text('Offline · 12 menunggu'), findsOneWidget);
+      expect(find.text('2 perlu perhatian'), findsNothing);
+      expect(find.text('2'), findsOneWidget);
+      expect(find.byTooltip(tooltip), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('narrow slot shows both icons without words', (tester) async {
+      await pumpSlot(tester, 200);
+      expect(find.text('Offline · 12 menunggu'), findsNothing);
+      expect(find.byIcon(Icons.cloud_off_outlined), findsOneWidget);
+      expect(find.byIcon(Icons.error_outline), findsOneWidget);
+      expect(find.byTooltip(tooltip), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('tiny slot keeps only the attention icon', (tester) async {
+      await pumpSlot(tester, 50);
+      expect(find.byIcon(Icons.cloud_off_outlined), findsNothing);
+      expect(find.byIcon(Icons.error_outline), findsOneWidget);
+      expect(find.byTooltip(tooltip), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
   });
 
   for (final width in [600.0, 800.0]) {
@@ -1594,7 +1650,50 @@ void main() {
     });
   }
 
-  for (final width in [360.0, 412.0]) {
+  for (final width in [320.0, 360.0, 393.0, 412.0]) {
+    testWidgets('struk bar does not overflow at $width px with attention', (
+      tester,
+    ) async {
+      // Pay on a tablet (the cart is out of reach on a phone), then shrink.
+      tester.view.physicalSize = const Size(1200, 900);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      _useRobotoLikeTextWidths(tester);
+
+      await tester.pumpWidget(
+        _testApp(
+          syncController: _FakeSyncController(
+            status: const SyncStatus(
+              network: NetworkState.offline,
+              pending: 12,
+              failed: 2,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Jeruk Yakult').first);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Bayar'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField).last, '11000');
+      await tester.ensureVisible(find.text('Simpan Pembayaran Tunai'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Simpan Pembayaran Tunai'));
+      await tester.pumpAndSettle();
+      expect(find.text('Struk Pembayaran'), findsWidgets);
+
+      final errors = await _captureErrors(() async {
+        tester.view.physicalSize = Size(width, 900);
+        await tester.pumpAndSettle();
+        expect(find.byIcon(Icons.error_outline), findsWidgets);
+      });
+      expect(_errorsInBars(errors, receipt: true), isEmpty);
+    });
+  }
+
+  for (final width in [320.0, 360.0, 412.0]) {
     testWidgets(
       'detail kas and produk bars do not overflow at $width px with attention',
       (tester) async {
@@ -1605,6 +1704,7 @@ void main() {
         tester.view.devicePixelRatio = 1;
         addTearDown(tester.view.resetPhysicalSize);
         addTearDown(tester.view.resetDevicePixelRatio);
+        _useRobotoLikeTextWidths(tester);
 
         final repository = _FakeCashierSessionRepository(
           hasOpenSession: true,
@@ -1650,7 +1750,9 @@ void main() {
           expect(find.text('Detail Kas'), findsOneWidget);
           expect(find.text('Refresh'), findsOneWidget);
           expect(find.text('Cetak'), findsOneWidget);
-          expect(find.byIcon(Icons.cloud_off_outlined), findsOneWidget);
+          // The attention icon always stays; the status icon too unless the slot
+          // is tiny.
+          expect(find.byIcon(Icons.error_outline), findsOneWidget);
 
           await resize(1200);
           await tester.tap(find.byIcon(Icons.point_of_sale_outlined).first);
@@ -1659,7 +1761,9 @@ void main() {
           await tester.pumpAndSettle();
           await resize(width);
           expect(find.byTooltip('Produk terhapus'), findsOneWidget);
-          expect(find.byIcon(Icons.cloud_off_outlined), findsOneWidget);
+          // The attention icon always stays; the status icon too unless the slot
+          // is tiny.
+          expect(find.byIcon(Icons.error_outline), findsOneWidget);
         });
         // The product list rows overflow with the wide test font on a phone
         // (not the bars); only errors raised by a top bar fail the test.
@@ -1700,14 +1804,11 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('top bar shows the label at normal size when it fits', (
-    tester,
-  ) async {
-    tester.view.physicalSize = const Size(2000, 900);
+  Future<void> pumpRiwayat(WidgetTester tester, double width) async {
+    tester.view.physicalSize = Size(width, 900);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
-
     await tester.pumpWidget(
       _testApp(
         syncController: _FakeSyncController(
@@ -1722,19 +1823,44 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byIcon(Icons.receipt_long_outlined).first);
     await tester.pumpAndSettle();
+  }
+
+  testWidgets('top bar paints the full label at normal size when it fits', (
+    tester,
+  ) async {
+    await pumpRiwayat(tester, 1600);
 
     final label = find.text('Offline · 12 menunggu');
     final attention = find.text('2 perlu perhatian');
     expect(label, findsOneWidget);
     expect(attention, findsOneWidget);
-    // Ahem paints every glyph as a square of the font size (14 px here).
+    // Painted rects (global transforms): Ahem glyphs are 14 px squares and
+    // the line is at least as tall as the font.
+    final labelRect = tester.getRect(label);
+    expect(labelRect.height, greaterThanOrEqualTo(14));
+    expect(labelRect.width, closeTo('Offline · 12 menunggu'.length * 14.0, 8));
     expect(
-      tester.getSize(label).width,
-      closeTo('Offline · 12 menunggu'.length * 14.0, 8),
-    );
-    expect(
-      tester.getSize(attention).width,
+      tester.getRect(attention).width,
       closeTo('2 perlu perhatian'.length * 14.0, 8),
+    );
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('top bar keeps the status words and shortens the attention', (
+    tester,
+  ) async {
+    await pumpRiwayat(tester, 1100);
+
+    final label = find.text('Offline · 12 menunggu');
+    expect(label, findsOneWidget);
+    expect(find.text('2 perlu perhatian'), findsNothing);
+    expect(find.text('2'), findsOneWidget);
+    final labelRect = tester.getRect(label);
+    expect(labelRect.height, greaterThanOrEqualTo(14));
+    expect(labelRect.width, closeTo('Offline · 12 menunggu'.length * 14.0, 8));
+    expect(
+      find.byTooltip('Offline · 12 menunggu. 2 perlu perhatian'),
+      findsOneWidget,
     );
     expect(tester.takeException(), isNull);
   });
@@ -3400,19 +3526,41 @@ Future<List<FlutterErrorDetails>> _captureErrors(
   return errors;
 }
 
-/// The errors that come from a top bar: `_TopBar` or `_ProductTopBar`.
-List<String> _errorsInBars(List<FlutterErrorDetails> errors) {
+/// The test font Ahem is about twice as wide as Roboto; half the text scale
+/// gives Roboto-like widths, so phone layouts are judged fairly.
+void _useRobotoLikeTextWidths(WidgetTester tester) {
+  tester.platformDispatcher.textScaleFactorTestValue = .5;
+  addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+}
+
+/// The errors that come from a top bar: `_TopBar`, `_ProductTopBar`, the
+/// Struk bar (when [receipt] is set) or the indicator itself.
+List<String> _errorsInBars(
+  List<FlutterErrorDetails> errors, {
+  bool receipt = false,
+}) {
   final productPage = File(
     'lib/features/products/presentation/pages/product_management_page.dart',
   ).readAsLinesSync();
-  final barStart =
-      productPage.indexWhere((l) => l.startsWith('class _ProductTopBar')) + 1;
-  final barEnd =
-      productPage.indexWhere((l) => l.startsWith('class '), barStart) + 1;
+  final classLine = productPage.indexWhere(
+    (l) => l.startsWith('class _ProductTopBar'),
+  );
+  if (classLine < 0) {
+    fail('_ProductTopBar not found in product_management_page');
+  }
+  final nextClass = productPage.indexWhere(
+    (l) => l.startsWith('class '),
+    classLine + 1,
+  );
+  if (nextClass < 0) fail('class after _ProductTopBar not found');
+  final barStart = classLine + 1;
+  final barEnd = nextClass + 1;
   return [
     for (final error in errors)
       if (error.toString().contains('base_widgets.dart') ||
           error.toString().contains('cash_detail_screen.dart') ||
+          error.toString().contains('sync_status_indicator.dart') ||
+          (receipt && error.toString().contains('receipt_screen.dart')) ||
           RegExp(
             r'product_management_page\.dart:(\d+):',
           ).allMatches(error.toString()).any((m) {
