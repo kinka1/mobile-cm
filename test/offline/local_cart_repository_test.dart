@@ -98,6 +98,18 @@ void main() {
 
     final carts = await repository.getCarts(storeId: 1);
 
+    expect(carts.map((cart) => cart.name), ['Meja 2', 'Meja 1']);
+  });
+
+  test('getCarts lists the most recently updated cart first', () async {
+    final first = await repository.createCart(storeId: 1, name: 'Meja 1');
+    clock = clock.add(const Duration(minutes: 1));
+    await repository.createCart(storeId: 1, name: 'Meja 2');
+    clock = clock.add(const Duration(minutes: 1));
+
+    await repository.syncItems(cartId: first.id, items: [menuItem()]);
+
+    final carts = await repository.getCarts(storeId: 1);
     expect(carts.map((cart) => cart.name), ['Meja 1', 'Meja 2']);
   });
 

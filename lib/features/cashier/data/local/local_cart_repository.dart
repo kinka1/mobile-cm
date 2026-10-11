@@ -26,7 +26,7 @@ class LocalCartRepository implements CartRepository {
       'carts',
       where: 'store_id = ?',
       whereArgs: [storeId],
-      orderBy: 'created_at ASC, id ASC',
+      orderBy: 'updated_at DESC, id DESC',
     );
     return [for (final row in rows) await _load(db, row)];
   }
