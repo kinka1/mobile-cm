@@ -1,6 +1,5 @@
-import 'dart:math';
-
 import 'package:calon_mantoe/core/debug/app_logger.dart';
+import 'package:calon_mantoe/core/ids/uuid.dart';
 import 'package:calon_mantoe/core/network/api_exception.dart';
 import 'package:calon_mantoe/core/network/network_providers.dart';
 import 'package:calon_mantoe/features/auth/application/auth_providers.dart';
@@ -414,7 +413,7 @@ class CartController extends Notifier<CartState> {
         'CHECKOUT',
         'submit cart checkout storeId=$storeId cartId=$cartId method=$paymentMethod total=${state.totalAmount} discount=$discount paid=$amountPaid items=${state.items.map((item) => '${item.type}:${item.displayName}x${item.quantity}').join(',')}',
       );
-      final idempotencyKey = _checkoutIdempotencyKey ??= _newCheckoutKey();
+      final idempotencyKey = _checkoutIdempotencyKey ??= newUuidV4();
       final order = await _checkoutWithRetry(
         cartId: cartId,
         orderType: orderType,
@@ -493,20 +492,6 @@ class CartController extends Notifier<CartState> {
       }
     }
     throw const ApiException('Checkout gagal diproses.');
-  }
-
-  String _newCheckoutKey() {
-    final random = Random.secure();
-    final bytes = List<int>.generate(16, (_) => random.nextInt(256));
-    bytes[6] = (bytes[6] & 0x0f) | 0x40;
-    bytes[8] = (bytes[8] & 0x3f) | 0x80;
-    String hex(int value) => value.toRadixString(16).padLeft(2, '0');
-    final value = bytes.map(hex).join();
-    return '${value.substring(0, 8)}-'
-        '${value.substring(8, 12)}-'
-        '${value.substring(12, 16)}-'
-        '${value.substring(16, 20)}-'
-        '${value.substring(20)}';
   }
 
   Future<PosOrder> checkoutCash() {

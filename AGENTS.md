@@ -112,7 +112,7 @@ Each feature under `lib/features/<feature>/` (`auth`, `cashier`, `products`, `st
 - Hand-write every provider, model, `fromJson` and `copyWith`.
 - Convert transport and parsing errors in the data layer, and never swallow failures silently.
 - Fix bugs test-first: write a failing test, watch it fail, then fix.
-- Add tests to `test/widget_test.dart`, using hand-written `_Fake*` classes and the `_testApp(...)` overrides. Tests never hit the network.
+- Add widget tests to `test/widget_test.dart`, using hand-written `_Fake*` classes and the `_testApp(...)` overrides. Non-widget tests (database, sync, repositories) may live under `test/offline/`. Tests never hit the network.
 - Make the smallest correct change that matches the surrounding code.
 - Work on a branch (`<type>/<topic>`) and commit only when the user asks.
 
@@ -124,7 +124,7 @@ Each feature under `lib/features/<feature>/` (`auth`, `cashier`, `products`, `st
   - no `@riverpod`, `@freezed` or `@JsonSerializable` annotations.
 - No hard-coded colours or fonts outside `lib/app/theme/`: no `Color(0x…)`, `Color.fromARGB`/`fromRGBO`, no `Colors.*` other than `white`, `transparent` and `black` (shadows only), no `fontFamily`.
 - No mocking packages (`mockito`, `mocktail`), no router package (`go_router`, `auto_route`), and no other state management (`provider`, `bloc`, `get`, `mobx`).
-- No new dependency without the user's approval.
+- No new dependency without the user's approval. Approved: `sqflite`, `path` and dev `sqflite_common_ffi` (offline mode).
 - No payment gateway, payment webhook, QR generation or table-QR ordering (see §3.4).
 - No commits directly to `main`/`master`, and no force pushes.
 - Do not rename the `asstes/` folder: the typo is intentional and matches `pubspec.yaml`.
