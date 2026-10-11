@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:calon_mantoe/app/app.dart';
@@ -1467,11 +1468,18 @@ void main() {
         );
         await tester.pumpAndSettle();
         if (expanded) {
-          await tester.tap(find.byTooltip('Buka sidebar'));
-          await tester.pumpAndSettle();
-          // The product header already overflows by 1.3 px at 1024 px with
-          // the sidebar open (also before the sync work); drop those.
-          while (tester.takeException() != null) {}
+          final errors = await _captureErrors(() async {
+            await tester.tap(find.byTooltip('Buka sidebar'));
+            await tester.pumpAndSettle();
+          });
+          // The cart header already overflows by a pixel or so at 1024 px with
+          // the sidebar open (before the sync work too). Nothing else may.
+          for (final error in errors) {
+            final text = error.toString();
+            expect(text, contains('overflowed by'));
+            expect(text, contains('cart_screen.dart'));
+            expect(text, isNot(contains('sync_')));
+          }
         }
 
         final label = find.text('Offline · 12 menunggu');
@@ -1586,10 +1594,155 @@ void main() {
     });
   }
 
+  for (final width in [360.0, 412.0]) {
+    testWidgets(
+      'detail kas and produk bars do not overflow at $width px with attention',
+      (tester) async {
+        // The history row of Detail Kas cannot be tapped on a phone (its
+        // padding is 188 px each side), so open the screens on a tablet and
+        // shrink the surface afterwards; the screens keep their state.
+        tester.view.physicalSize = const Size(1200, 900);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+
+        final repository = _FakeCashierSessionRepository(
+          hasOpenSession: true,
+          pastSessions: const [
+            CashierSession(
+              id: 6,
+              storeId: 1,
+              employeeId: 4,
+              openingCash: 300000,
+              status: 'closed',
+              openedAt: '2026-07-28T09:00:00.000000Z',
+              employeeName: 'Sari Kasir',
+            ),
+          ],
+        );
+        await tester.pumpWidget(
+          _testApp(
+            cashierSessionRepository: repository,
+            syncController: _FakeSyncController(
+              status: const SyncStatus(
+                network: NetworkState.offline,
+                pending: 12,
+                failed: 2,
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        Future<void> resize(double w) async {
+          tester.view.physicalSize = Size(w, 900);
+          await tester.pumpAndSettle();
+        }
+
+        final errors = await _captureErrors(() async {
+          await tester.tap(
+            find.byIcon(Icons.account_balance_wallet_outlined).first,
+          );
+          await tester.pumpAndSettle();
+          await tester.tap(find.text('Sari Kasir'));
+          await tester.pumpAndSettle();
+          await resize(width);
+          expect(find.text('Detail Kas'), findsOneWidget);
+          expect(find.text('Refresh'), findsOneWidget);
+          expect(find.text('Cetak'), findsOneWidget);
+          expect(find.byIcon(Icons.cloud_off_outlined), findsOneWidget);
+
+          await resize(1200);
+          await tester.tap(find.byIcon(Icons.point_of_sale_outlined).first);
+          await tester.pumpAndSettle();
+          await tester.tap(find.byTooltip('Produk').first);
+          await tester.pumpAndSettle();
+          await resize(width);
+          expect(find.byTooltip('Produk terhapus'), findsOneWidget);
+          expect(find.byIcon(Icons.cloud_off_outlined), findsOneWidget);
+        });
+        // The product list rows overflow with the wide test font on a phone
+        // (not the bars); only errors raised by a top bar fail the test.
+        expect(_errorsInBars(errors), isEmpty);
+      },
+    );
+  }
+
+  testWidgets('produk bar does not overflow at 900 px with the sidebar open', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(900, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(
+      _testApp(
+        syncController: _FakeSyncController(
+          status: const SyncStatus(
+            network: NetworkState.offline,
+            pending: 12,
+            failed: 2,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Buka sidebar'));
+    await tester.pumpAndSettle();
+    await tester.dragFrom(const Offset(300, 130), const Offset(0, -700));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Produk').first);
+    await tester.pumpAndSettle();
+
+    expect(find.byTooltip('Produk terhapus'), findsOneWidget);
+    expect(find.byIcon(Icons.cloud_off_outlined), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('top bar shows the label at normal size when it fits', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(2000, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(
+      _testApp(
+        syncController: _FakeSyncController(
+          status: const SyncStatus(
+            network: NetworkState.offline,
+            pending: 12,
+            failed: 2,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byIcon(Icons.receipt_long_outlined).first);
+    await tester.pumpAndSettle();
+
+    final label = find.text('Offline · 12 menunggu');
+    final attention = find.text('2 perlu perhatian');
+    expect(label, findsOneWidget);
+    expect(attention, findsOneWidget);
+    // Ahem paints every glyph as a square of the font size (14 px here).
+    expect(
+      tester.getSize(label).width,
+      closeTo('Offline · 12 menunggu'.length * 14.0, 8),
+    );
+    expect(
+      tester.getSize(attention).width,
+      closeTo('2 perlu perhatian'.length * 14.0, 8),
+    );
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('sync indicator shows attention count and opens the panel', (
     tester,
   ) async {
-    tester.view.physicalSize = const Size(1200, 800);
+    tester.view.physicalSize = const Size(2000, 800);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
@@ -1661,7 +1814,7 @@ void main() {
   });
 
   testWidgets('sync panel retries and ignores attention items', (tester) async {
-    tester.view.physicalSize = const Size(1200, 800);
+    tester.view.physicalSize = const Size(2000, 800);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
@@ -1699,7 +1852,7 @@ void main() {
   testWidgets('ignoring a rejected session open warns about related data', (
     tester,
   ) async {
-    tester.view.physicalSize = const Size(1200, 800);
+    tester.view.physicalSize = const Size(2000, 800);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
@@ -3230,6 +3383,45 @@ const _fakeProducts = [
     priceAmount: 10000,
   ),
 ];
+
+/// Runs [body] and returns the Flutter errors it reported, instead of letting
+/// the test binding fold them into one.
+Future<List<FlutterErrorDetails>> _captureErrors(
+  Future<void> Function() body,
+) async {
+  final errors = <FlutterErrorDetails>[];
+  final original = FlutterError.onError;
+  FlutterError.onError = errors.add;
+  try {
+    await body();
+  } finally {
+    FlutterError.onError = original;
+  }
+  return errors;
+}
+
+/// The errors that come from a top bar: `_TopBar` or `_ProductTopBar`.
+List<String> _errorsInBars(List<FlutterErrorDetails> errors) {
+  final productPage = File(
+    'lib/features/products/presentation/pages/product_management_page.dart',
+  ).readAsLinesSync();
+  final barStart =
+      productPage.indexWhere((l) => l.startsWith('class _ProductTopBar')) + 1;
+  final barEnd =
+      productPage.indexWhere((l) => l.startsWith('class '), barStart) + 1;
+  return [
+    for (final error in errors)
+      if (error.toString().contains('base_widgets.dart') ||
+          error.toString().contains('cash_detail_screen.dart') ||
+          RegExp(
+            r'product_management_page\.dart:(\d+):',
+          ).allMatches(error.toString()).any((m) {
+            final line = int.parse(m.group(1)!);
+            return line >= barStart && line <= barEnd;
+          }))
+        error.exceptionAsString(),
+  ];
+}
 
 /// Goes to Riwayat, whose top bar carries the sync indicator, and taps it.
 Future<void> _openSyncPanel(WidgetTester tester, String label) async {

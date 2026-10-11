@@ -215,6 +215,7 @@ class _ReceiptTopBar extends StatelessWidget {
             IconButton(onPressed: onBack, icon: const Icon(Icons.arrow_back)),
             const SizedBox(width: 8),
             Expanded(
+              flex: 3,
               child: Text(
                 'Struk Pembayaran',
                 maxLines: 1,
@@ -222,7 +223,13 @@ class _ReceiptTopBar extends StatelessWidget {
                 style: _Styles.title,
               ),
             ),
-            const SyncStatusIndicator(share: .5),
+            const Flexible(
+              flex: 2,
+              child: Align(
+                alignment: Alignment.centerRight,
+                child: SyncStatusIndicator(),
+              ),
+            ),
             Flexible(
               child: InkWell(
                 onTap: onConnect,

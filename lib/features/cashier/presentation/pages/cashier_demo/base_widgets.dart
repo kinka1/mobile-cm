@@ -77,6 +77,7 @@ class _TopBar extends StatelessWidget {
             ),
             const SizedBox(width: 8),
             Expanded(
+              flex: 3,
               child: Text(
                 title,
                 maxLines: 1,
@@ -84,7 +85,13 @@ class _TopBar extends StatelessWidget {
                 style: _Styles.title,
               ),
             ),
-            const SyncStatusIndicator(share: .5),
+            const Flexible(
+              flex: 2,
+              child: Align(
+                alignment: Alignment.centerRight,
+                child: SyncStatusIndicator(),
+              ),
+            ),
             if (secondaryAction != null)
               InkWell(
                 onTap: onSecondaryAction,

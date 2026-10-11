@@ -12,18 +12,13 @@ const _groupGap = 10.0;
 
 /// Shows the sync state in a top bar. Tapping opens the sync panel.
 ///
-/// It needs a bounded slot (for example a `Flexible` in a `Row`). When icon
+/// It needs a bounded slot (for example a `Flexible` in a `Row`); the slot is
+/// the only thing that decides the mode. When icon
 /// and label fit that slot at normal size it shows both; otherwise it shows
 /// the icons only and keeps the words in a tooltip and the semantics. The
 /// label is never scaled down.
 class SyncStatusIndicator extends ConsumerWidget {
-  const SyncStatusIndicator({super.key, this.share});
-
-  /// The most this indicator may take, as a share of the screen width. Bars
-  /// whose other items are not flexible pass it so that the indicator drops
-  /// its words before it can push them off the bar. Null means the slot it
-  /// is given is the only limit.
-  final double? share;
+  const SyncStatusIndicator({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -54,53 +49,50 @@ class SyncStatusIndicator extends ConsumerWidget {
                       _iconSize +
                       _gap +
                       _textWidth(context, attention, attentionStyle));
-        final screenLimit = share == null
-            ? double.infinity
-            : MediaQuery.sizeOf(context).width * share!;
-        final limit = constraints.maxWidth < screenLimit
-            ? constraints.maxWidth
-            : screenLimit;
-        final showLabels = limit >= fullWidth;
+        final showLabels = constraints.maxWidth >= fullWidth;
 
-        return ConstrainedBox(
-          constraints: BoxConstraints(maxWidth: limit),
-          child: Semantics(
-            button: true,
-            label: semanticsLabel,
-            excludeSemantics: true,
-            child: Tooltip(
-              message: semanticsLabel,
-              child: InkWell(
-                onTap: () => showSyncPanel(context),
-                borderRadius: BorderRadius.circular(8),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: _padding,
-                    vertical: 8,
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(icon, size: _iconSize, color: color),
-                      if (showLabels) ...[
-                        const SizedBox(width: _gap),
-                        Text(status.label, maxLines: 1, style: labelStyle),
-                      ],
-                      if (attention != null) ...[
-                        const SizedBox(width: _groupGap),
-                        const Icon(
-                          Icons.error_outline,
-                          size: _iconSize,
-                          color: AppColors.red,
-                        ),
-                        if (showLabels) ...[
-                          const SizedBox(width: _gap),
-                          Text(attention, maxLines: 1, style: attentionStyle),
-                        ],
-                      ],
-                    ],
-                  ),
+        // Icons only: if even they exceed the slot they shrink (the words are
+        // never scaled).
+        final content = Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, size: _iconSize, color: color),
+            if (showLabels) ...[
+              const SizedBox(width: _gap),
+              Text(status.label, maxLines: 1, style: labelStyle),
+            ],
+            if (attention != null) ...[
+              const SizedBox(width: _groupGap),
+              const Icon(
+                Icons.error_outline,
+                size: _iconSize,
+                color: AppColors.red,
+              ),
+              if (showLabels) ...[
+                const SizedBox(width: _gap),
+                Text(attention, maxLines: 1, style: attentionStyle),
+              ],
+            ],
+          ],
+        );
+
+        return Semantics(
+          button: true,
+          label: semanticsLabel,
+          excludeSemantics: true,
+          child: Tooltip(
+            message: semanticsLabel,
+            child: InkWell(
+              onTap: () => showSyncPanel(context),
+              borderRadius: BorderRadius.circular(8),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: _padding,
+                  vertical: 8,
                 ),
+                child: showLabels
+                    ? content
+                    : FittedBox(fit: BoxFit.scaleDown, child: content),
               ),
             ),
           ),
@@ -119,8 +111,10 @@ class SyncStatusIndicator extends ConsumerWidget {
       textScaler: MediaQuery.textScalerOf(context),
       maxLines: 1,
     )..layout();
+    final width = painter.width;
+    painter.dispose();
     // A little slack so a fractional pixel never wraps the label.
-    return painter.width + 2;
+    return width + 2;
   }
 
   (IconData, Color) _stateOf(SyncStatus status) {
