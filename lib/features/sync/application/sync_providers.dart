@@ -70,6 +70,9 @@ class SyncController extends Notifier<SyncStatus> {
   /// The rounds in progress, including a follow-up round; null when idle.
   Future<void>? _rounds;
   bool _triggeredDuringRound = false;
+
+  /// Cek & Sinkronkan reached the server while the round was running.
+  bool _serverReachedDuringRound = false;
   Timer? _timer;
   int _consecutiveFailures = 0;
 
@@ -85,10 +88,7 @@ class SyncController extends Notifier<SyncStatus> {
 
   /// Starts a sync round, or joins the one in progress. Writers call it after
   /// they queue data. It never throws.
-  Future<void> nudge() {
-    unawaited(_loadCounts());
-    return _startOrJoinRound();
-  }
+  Future<void> nudge() => _trigger();
 
   /// Cek & Sinkronkan: pings the server, refreshes the menu, then runs or
   /// joins a round. Returns within [timeout]; a round still running then
@@ -153,39 +153,50 @@ class SyncController extends Notifier<SyncStatus> {
     unawaited(
       ref.read(menuRefreshControllerProvider.notifier).refreshQuietly(),
     );
-    await nudge();
+    await _trigger(serverReached: true);
+  }
+
+  Future<void> _trigger({bool serverReached = false}) {
+    unawaited(_loadCounts());
+    return _startOrJoinRound(serverReached: serverReached);
   }
 
   /// Joining callers wait for the follow-up round their trigger causes.
-  Future<void> _startOrJoinRound() {
+  Future<void> _startOrJoinRound({bool serverReached = false}) {
     final running = _rounds;
     if (running != null) {
       _triggeredDuringRound = true;
+      _serverReachedDuringRound |= serverReached;
       return running;
     }
     if (!ref.mounted) return Future.value();
     return _rounds = _runRounds();
   }
 
-  /// Runs a round, then one follow-up round when a trigger arrived during it,
-  /// so data written mid-round does not wait for the timer.
+  /// Runs a round, then one follow-up round when a trigger arrived during it
+  /// and data is still pending, so data written mid-round does not wait for
+  /// the timer. After a failed round only Cek & Sinkronkan that reached the
+  /// server gets a follow-up; for other triggers the backoff timer takes over.
   Future<void> _runRounds() async {
     try {
       bool again;
       do {
         _triggeredDuringRound = false;
-        final followUpUseful = await _runRound();
-        again = followUpUseful && _triggeredDuringRound && ref.mounted;
+        _serverReachedDuringRound = false;
+        final round = await _runRound();
+        again =
+            ref.mounted &&
+            _triggeredDuringRound &&
+            round.pending > 0 &&
+            (!round.failed || _serverReachedDuringRound);
       } while (again);
     } finally {
       _rounds = null;
     }
   }
 
-  /// Runs one engine round and applies its outcome. Returns whether another
-  /// round right away could send something: the round did not fail and data
-  /// is still pending. After a failure the backoff timer takes over.
-  Future<bool> _runRound() async {
+  /// Runs one engine round and applies its outcome.
+  Future<({bool failed, int pending})> _runRound() async {
     _cancelTimer();
     state = state.copyWith(syncing: true);
     SyncRoundResult? result;
@@ -194,13 +205,13 @@ class SyncController extends Notifier<SyncStatus> {
     } catch (error) {
       AppLogger.error('SYNC', 'putaran sinkron gagal', error);
     }
-    if (!ref.mounted) return false;
+    if (!ref.mounted) return (failed: true, pending: 0);
 
     final failed = result == null || result.failureMessage != null;
     _consecutiveFailures = failed ? _consecutiveFailures + 1 : 0;
     if (result != null && !result.networkFailed) await _purgeOldSessions();
     final counts = await _loadCounts();
-    if (!ref.mounted) return false;
+    if (!ref.mounted) return (failed: true, pending: 0);
 
     state = state.copyWith(
       syncing: false,
@@ -212,14 +223,18 @@ class SyncController extends Notifier<SyncStatus> {
     );
     final pending = counts?.pending ?? state.pending;
     _scheduleNextRound(pending: pending, failed: failed);
-    return !failed && pending > 0;
+    return (failed: failed, pending: pending);
   }
 
   /// A round that sent nothing, or was refused for the login, says nothing
-  /// about the network.
+  /// about the network. When Cek & Sinkronkan reached the server during a
+  /// round that then hit a network failure, the ping's state stands and the
+  /// follow-up round decides.
   NetworkState _networkAfter(SyncRoundResult result) {
     if (result.unauthorized) return state.network;
-    if (result.networkFailed) return NetworkState.offline;
+    if (result.networkFailed) {
+      return _serverReachedDuringRound ? state.network : NetworkState.offline;
+    }
     final latency = result.latency;
     return latency == null ? state.network : _networkFor(latency);
   }

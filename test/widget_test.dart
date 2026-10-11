@@ -2237,6 +2237,7 @@ class _FakeSyncController extends SyncController {
   final syncNowTimeouts = <Duration>[];
   final retriedIds = <int>[];
   final ignoredIds = <int>[];
+  int attentionCalls = 0;
 
   @override
   SyncStatus build() => status;
@@ -2265,7 +2266,10 @@ class _FakeSyncController extends SyncController {
   }
 
   @override
-  Future<List<OutboxEntry>> attention() async => attentionEntries;
+  Future<List<OutboxEntry>> attention() async {
+    attentionCalls++;
+    return attentionEntries;
+  }
 }
 
 class _FakeMenuCacheRefresher implements MenuCacheRefresher {

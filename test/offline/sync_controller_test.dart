@@ -291,6 +291,115 @@ void main() {
     expect(container.read(syncControllerProvider).pending, 0);
   });
 
+  test(
+    'a nudge during a failing round leaves the retry to the backoff',
+    () async {
+      final round = Completer<SyncRoundResult>();
+      engine.onRun = (_) => round.future;
+      final container = await startController();
+      addTearDown(container.dispose);
+      final controller = controllerOf(container);
+
+      final first = controller.nudge();
+      await pumpEventQueue();
+      outbox.pending = 2;
+      unawaited(controller.nudge());
+      round.complete(_networkFailure);
+      await first;
+
+      expect(engine.calls, 1);
+      expect(
+        container.read(syncControllerProvider).network,
+        NetworkState.offline,
+      );
+    },
+  );
+
+  testWidgets(
+    'Cek & Sinkronkan during a failing round runs one follow-up round',
+    (tester) async {
+      final rounds = [
+        Completer<SyncRoundResult>(),
+        Completer<SyncRoundResult>(),
+      ];
+      engine.onRun = (call) => rounds[call - 1].future;
+      final container = await startController();
+      final controller = controllerOf(container);
+      unawaited(controller.nudge());
+      await tester.pump();
+      outbox.pending = 2;
+
+      PingOutcome? outcome;
+      unawaited(
+        controller
+            .syncNow(timeout: const Duration(seconds: 10))
+            .then((value) => outcome = value),
+      );
+      await tester.pump();
+      expect(
+        container.read(syncControllerProvider).network,
+        NetworkState.online,
+      );
+
+      rounds[0].complete(_networkFailure);
+      await tester.pump();
+      expect(engine.calls, 2);
+      expect(engine.maxRunning, 1);
+      expect(outcome, isNull);
+
+      await tester.pump(const Duration(seconds: 10));
+      expect(outcome?.reachable, isTrue);
+      expect(container.read(syncControllerProvider).syncing, isTrue);
+
+      rounds[1].complete(_delivered(latencyMs: 3500));
+      await tester.pump();
+      final status = container.read(syncControllerProvider);
+      expect(engine.calls, 2);
+      expect(status.network, NetworkState.slow);
+      expect(status.lastError, isNull);
+
+      container.dispose();
+    },
+  );
+
+  /// Holds a round, lets Cek & Sinkronkan reach the server and join it, fails
+  /// the held round, then finishes the follow-up round with [followUp].
+  Future<SyncStatus> statusAfterFollowUp(SyncRoundResult followUp) async {
+    final held = Completer<SyncRoundResult>();
+    engine.onRun = (call) async => call == 1 ? held.future : followUp;
+    final container = await startController();
+    addTearDown(container.dispose);
+    final controller = controllerOf(container);
+
+    final first = controller.nudge();
+    await pumpEventQueue();
+    outbox.pending = 2;
+    final check = controller.syncNow();
+    await pumpEventQueue();
+    held.complete(_networkFailure);
+    await Future.wait([first, check]);
+
+    expect(engine.calls, 2);
+    return container.read(syncControllerProvider);
+  }
+
+  test(
+    'a follow-up that sends nothing keeps the reachable ping state',
+    () async {
+      final status = await statusAfterFollowUp(const SyncRoundResult());
+
+      expect(status.network, NetworkState.online);
+      expect(status.lastError, isNull);
+    },
+  );
+
+  test('a follow-up that fails again shows offline', () async {
+    final status = await statusAfterFollowUp(_networkFailure);
+
+    expect(status.network, NetworkState.offline);
+    expect(status.lastError, _offline);
+  });
+
   testWidgets(
     'status turns offline after a network failure and retries later',
     (tester) async {
