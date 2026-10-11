@@ -1263,6 +1263,58 @@ void main() {
     expect(cart.isCheckingOut, isFalse);
   });
 
+  test('saved cart order follows the most recent update', () async {
+    final container = ProviderContainer(
+      overrides: [
+        authControllerProvider.overrideWith(
+          () => _FakeAuthController(authenticated: true),
+        ),
+        cartRepositoryProvider.overrideWith((ref) => _FakeCartRepository()),
+      ],
+    );
+    addTearDown(container.dispose);
+    await container.read(authControllerProvider.future);
+    final controller = container.read(cartControllerProvider.notifier);
+    List<String> names() => container
+        .read(cartControllerProvider)
+        .carts
+        .map((c) => c.name)
+        .toList();
+    await controller.createCart('A');
+    await controller.createCart('B');
+    await controller.createCart('C');
+    expect(names(), ['C', 'B', 'A']);
+
+    final aId = container
+        .read(cartControllerProvider)
+        .carts
+        .firstWhere((c) => c.name == 'A')
+        .id;
+    await controller.selectCart(aId);
+    expect(names(), ['C', 'B', 'A']);
+
+    await controller.addProduct(_fakeProducts.first);
+    await controller.save(clearAfterSave: false);
+    expect(names(), ['A', 'C', 'B']);
+
+    await controller.selectCart(
+      container
+          .read(cartControllerProvider)
+          .carts
+          .firstWhere((c) => c.name == 'B')
+          .id,
+    );
+    expect(names(), ['A', 'C', 'B']);
+    await controller.renameCart('B2');
+    expect(names(), ['B2', 'A', 'C']);
+
+    await controller.addProduct(_fakeProducts.first);
+    await controller.save(clearAfterSave: false);
+    await controller.selectCart(aId);
+    await controller.clear();
+    expect(names(), ['A', 'B2', 'C']);
+  });
+
   test('cart load failure clears the loading flag', () async {
     final cartRepository = _FakeCartRepository()
       ..getCartsError = const ApiException(

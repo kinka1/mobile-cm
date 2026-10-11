@@ -114,7 +114,10 @@ class CartController extends Notifier<CartState> {
     final cart = await ref.read(cartRepositoryProvider).getCart(cartId: cartId);
     _deletedItemIds.clear();
     state = state.copyWith(
-      carts: _upsertCart(state.carts, cart),
+      carts: [
+        for (final item in state.carts)
+          if (item.id == cart.id) cart else item,
+      ],
       selectedCartId: cart.id,
       items: cart.items,
     );
@@ -340,15 +343,20 @@ class CartController extends Notifier<CartState> {
     _ensureMutable();
     AppLogger.info('CART', 'clear cart items=${state.items.length}');
     final cartId = state.selectedCartId;
-    if (cartId != null && state.items.isNotEmpty) {
+    final touchesStoredCart = cartId != null && state.items.isNotEmpty;
+    if (touchesStoredCart) {
       await ref.read(cartRepositoryProvider).clearCartItems(cartId: cartId);
     }
     _deletedItemIds.clear();
-    final carts = state.carts
+    var carts = state.carts
         .map(
           (cart) => cart.id == cartId ? cart.copyWith(items: const []) : cart,
         )
         .toList(growable: false);
+    if (touchesStoredCart) {
+      final cleared = carts.firstWhere((cart) => cart.id == cartId);
+      carts = _upsertCart(carts, cleared);
+    }
     state = state.copyWith(carts: carts, items: const []);
   }
 
@@ -454,16 +462,8 @@ class CartController extends Notifier<CartState> {
     }
   }
 
+  /// Puts [cart] first, like a reload that lists carts by `updated_at` desc.
   List<PosCart> _upsertCart(List<PosCart> carts, PosCart cart) {
-    var updated = false;
-    final next = carts
-        .map((item) {
-          if (item.id != cart.id) return item;
-          updated = true;
-          return cart;
-        })
-        .toList(growable: true);
-    if (!updated) next.insert(0, cart);
-    return next;
+    return [cart, ...carts.where((item) => item.id != cart.id)];
   }
 }

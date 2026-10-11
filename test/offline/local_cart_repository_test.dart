@@ -102,15 +102,18 @@ void main() {
   });
 
   test('getCarts lists the most recently updated cart first', () async {
-    final first = await repository.createCart(storeId: 1, name: 'Meja 1');
+    await repository.createCart(storeId: 1, name: 'Meja 1');
     clock = clock.add(const Duration(minutes: 1));
-    await repository.createCart(storeId: 1, name: 'Meja 2');
+    final second = await repository.createCart(storeId: 1, name: 'Meja 2');
+    clock = clock.add(const Duration(minutes: 1));
+    await repository.createCart(storeId: 1, name: 'Meja 3');
     clock = clock.add(const Duration(minutes: 1));
 
-    await repository.syncItems(cartId: first.id, items: [menuItem()]);
+    await repository.syncItems(cartId: second.id, items: [menuItem()]);
 
+    // created_at ASC would give 1,2,3 and created_at DESC would give 3,2,1.
     final carts = await repository.getCarts(storeId: 1);
-    expect(carts.map((cart) => cart.name), ['Meja 1', 'Meja 2']);
+    expect(carts.map((cart) => cart.name), ['Meja 2', 'Meja 3', 'Meja 1']);
   });
 
   test('deleteCart removes its items', () async {
