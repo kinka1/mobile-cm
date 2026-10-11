@@ -15,6 +15,7 @@ import 'package:calon_mantoe/features/cashier/domain/entities/cart_item.dart';
 import 'package:calon_mantoe/features/cashier/domain/entities/cash_movement.dart';
 import 'package:calon_mantoe/features/cashier/domain/entities/cashier_session.dart';
 import 'package:calon_mantoe/features/cashier/domain/entities/cashier_session_summary.dart';
+import 'package:calon_mantoe/features/cashier/domain/entities/order_totals.dart';
 import 'package:calon_mantoe/features/cashier/domain/entities/pos_cart.dart';
 import 'package:calon_mantoe/features/cashier/domain/entities/pos_modifier.dart';
 import 'package:calon_mantoe/features/cashier/domain/entities/pos_order.dart';

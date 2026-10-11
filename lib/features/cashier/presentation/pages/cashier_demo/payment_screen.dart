@@ -63,25 +63,30 @@ class _PaymentScreenState extends ConsumerState<PaymentScreen> {
   @override
   Widget build(BuildContext context) {
     final cart = ref.watch(cartControllerProvider);
-    final subtotal = cart.totalAmount;
+    // Only the input is read here; OrderTotals does the maths, so what is
+    // shown is what the order stores.
+    final subtotal = OrderTotals.subtotalOf(cart.items);
     final discountInput = _parseMoney(_discountController.text);
     final discount = _discountType == _DiscountType.percent
         ? subtotal * discountInput / 100
         : discountInput;
-    final normalizedDiscount = discount.clamp(0, subtotal).toDouble();
-    final total = subtotal - normalizedDiscount;
-    final cashPaid = _method == _PaymentMethod.cash
-        ? _parseMoney(_cashPaidController.text)
-        : total;
-    final change = _method == _PaymentMethod.cash ? cashPaid - total : 0.0;
+    final cashPaid = _parseMoney(_cashPaidController.text);
+    final totals = OrderTotals.preview(
+      items: cart.items,
+      discount: discount,
+      paymentMethod: _method.value,
+      amountPaid: _method == _PaymentMethod.cash ? cashPaid : null,
+    );
+    final change = totals.changeAmount ?? 0;
     final canSubmit =
         !cart.isEmpty &&
         !cart.isCheckingOut &&
         !cart.isSaving &&
         !_isSubmittingPayment &&
-        normalizedDiscount == discount &&
+        discount >= 0 &&
+        discount <= subtotal &&
         (_discountType != _DiscountType.percent || discountInput <= 100) &&
-        (_method != _PaymentMethod.cash || cashPaid >= total);
+        !totals.isUnderpaid;
 
     return Column(
       children: [
@@ -100,11 +105,7 @@ class _PaymentScreenState extends ConsumerState<PaymentScreen> {
                           children: [
                             Text('Ringkasan Pesanan', style: _Styles.title),
                             const SizedBox(height: 16),
-                            _PaymentSummaryCard(
-                              subtotal: subtotal,
-                              discount: normalizedDiscount,
-                              total: total,
-                            ),
+                            _PaymentSummaryCard(totals: totals),
                             const SizedBox(height: 22),
                             for (final item in cart.items)
                               _OrderItemSummary(
@@ -239,10 +240,10 @@ class _PaymentScreenState extends ConsumerState<PaymentScreen> {
                                 ),
                               ),
                             ],
-                            if (normalizedDiscount > 0) ...[
+                            if (totals.discount > 0) ...[
                               const SizedBox(height: 8),
                               Text(
-                                'Diskon dihitung: ${_formatRupiah(normalizedDiscount)}',
+                                'Diskon dihitung: ${_formatRupiah(totals.discount.toDouble())}',
                                 style: const TextStyle(
                                   color: AppColors.muted,
                                   fontWeight: FontWeight.w700,
@@ -285,9 +286,9 @@ class _PaymentScreenState extends ConsumerState<PaymentScreen> {
                               const SizedBox(height: 12),
                               _InfoRow(
                                 label: 'Kembalian',
-                                value: change < 0
+                                value: totals.isUnderpaid
                                     ? 'Pembayaran kurang'
-                                    : _formatRupiah(change),
+                                    : _formatRupiah(change.toDouble()),
                                 bold: true,
                               ),
                             ],
@@ -301,7 +302,7 @@ class _PaymentScreenState extends ConsumerState<PaymentScreen> {
                                         tableLabel: _tableLabelController.text,
                                         customerName:
                                             _customerNameController.text,
-                                        discount: normalizedDiscount,
+                                        discount: totals.discount.toDouble(),
                                         amountPaid: cashPaid,
                                       )
                                     : null,
@@ -372,15 +373,9 @@ class _PaymentScreenState extends ConsumerState<PaymentScreen> {
 }
 
 class _PaymentSummaryCard extends StatelessWidget {
-  const _PaymentSummaryCard({
-    required this.subtotal,
-    required this.discount,
-    required this.total,
-  });
+  const _PaymentSummaryCard({required this.totals});
 
-  final double subtotal;
-  final double discount;
-  final double total;
+  final OrderTotals totals;
 
   @override
   Widget build(BuildContext context) {
@@ -393,12 +388,18 @@ class _PaymentSummaryCard extends StatelessWidget {
       ),
       child: Column(
         children: [
-          _InfoRow(label: 'Subtotal', value: _formatRupiah(subtotal)),
-          _InfoRow(label: 'Diskon', value: '-${_formatRupiah(discount)}'),
+          _InfoRow(
+            label: 'Subtotal',
+            value: _formatRupiah(totals.subtotal.toDouble()),
+          ),
+          _InfoRow(
+            label: 'Diskon',
+            value: '-${_formatRupiah(totals.discount.toDouble())}',
+          ),
           const Divider(color: AppColors.line),
           _InfoRow(
             label: 'Total Bayar',
-            value: _formatRupiah(total),
+            value: _formatRupiah(totals.total.toDouble()),
             bold: true,
           ),
         ],

@@ -8,6 +8,8 @@ import 'package:calon_mantoe/features/cashier/domain/entities/temp_order_number.
 import 'package:calon_mantoe/features/sync/domain/entities/sync_state.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'backend_totals.dart';
+
 PosOrder _order(String method, double total) => PosOrder(
   id: 1,
   orderNumber: 'X',
@@ -40,6 +42,62 @@ void main() {
     expect(totals.discount, 25000);
     expect(totals.total, 0);
     expect(totals.changeAmount, 0);
+  });
+
+  test('order totals mirror the backend check in whole rupiah', () {
+    final kopi = CartItem.custom(name: 'Kopi', unitPrice: 1250, quantity: 1);
+    final totals = OrderTotals.compute(
+      items: [kopi],
+      // 15% of 1250 is 187.5.
+      discount: 1250 * 15 / 100,
+      paymentMethod: 'cash',
+      amountPaid: 2000,
+    );
+
+    expect(totals.subtotal, 1250);
+    expect(totals.discount, 188);
+    expect(totals.total, 1062);
+    expect(totals.amountPaid, 2000);
+    expect(totals.changeAmount, 938);
+    expect(
+      backendAcceptsTotals({
+        'payment_method': 'cash',
+        'subtotal': totals.subtotal,
+        'discount': totals.discount,
+        'total': totals.total,
+        'amount_paid': totals.amountPaid,
+        'change': totals.changeAmount,
+        'items': [
+          {'unit_price': 1250, 'quantity': 1, 'modifiers': <dynamic>[]},
+        ],
+      }),
+      isTrue,
+    );
+  });
+
+  test('order totals use the rounded unit price of each line', () {
+    // The payload carries unit_price 1000, so the server counts 5 x 1000.
+    final totals = OrderTotals.compute(
+      items: [CartItem.custom(name: 'Es', unitPrice: 1000.4, quantity: 5)],
+      discount: 0,
+      paymentMethod: 'qris',
+    );
+
+    expect(totals.subtotal, 5000);
+    expect(totals.total, 5000);
+  });
+
+  test('order totals preview never throws and flags underpayment', () {
+    final totals = OrderTotals.preview(
+      items: items,
+      discount: 3000,
+      paymentMethod: 'cash',
+      amountPaid: 20000,
+    );
+
+    expect(totals.total, 22000);
+    expect(totals.changeAmount, -2000);
+    expect(totals.isUnderpaid, isTrue);
   });
 
   test('cash payment below total throws', () {

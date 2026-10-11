@@ -47,8 +47,8 @@ class LocalOrderRepository implements OrderRepository {
       );
 
       final localId = newUuidV4();
-      final amountPaid = totals.amountPaid?.round();
-      final change = totals.changeAmount?.round();
+      final amountPaid = totals.amountPaid;
+      final change = totals.changeAmount;
       final tableLabel = _normalizeText(request.tableLabel);
       final customerName = _normalizeText(request.customerName);
       final orderId = await txn.insert('orders', {
@@ -62,9 +62,9 @@ class LocalOrderRepository implements OrderRepository {
         'table_label': tableLabel,
         'customer_name': customerName,
         'payment_method': request.paymentMethod,
-        'subtotal': totals.subtotal.round(),
-        'discount': totals.discount.round(),
-        'total': totals.total.round(),
+        'subtotal': totals.subtotal,
+        'discount': totals.discount,
+        'total': totals.total,
         'amount_paid': amountPaid,
         'change_amount': change,
         'ordered_at': orderedAt,
@@ -83,7 +83,7 @@ class LocalOrderRepository implements OrderRepository {
           'quantity': item.quantity,
           'notes': item.notes,
           'modifiers_json': jsonEncode(modifiers),
-          'subtotal': item.subtotal.round(),
+          'subtotal': OrderTotals.lineSubtotal(item),
         });
         itemPayloads.add({
           'type': item.type,
@@ -118,9 +118,9 @@ class LocalOrderRepository implements OrderRepository {
           'table_label': tableLabel,
           'customer_name': customerName,
           'payment_method': request.paymentMethod,
-          'subtotal': totals.subtotal.round(),
-          'discount': totals.discount.round(),
-          'total': totals.total.round(),
+          'subtotal': totals.subtotal,
+          'discount': totals.discount,
+          'total': totals.total,
           'amount_paid': amountPaid,
           'change': change,
           'items': itemPayloads,

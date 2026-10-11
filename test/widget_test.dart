@@ -35,6 +35,7 @@ import 'package:calon_mantoe/features/cashier/domain/entities/cash_movement.dart
 import 'package:calon_mantoe/features/cashier/domain/entities/cashier_session.dart';
 import 'package:calon_mantoe/features/cashier/domain/entities/cashier_session_print_summary.dart';
 import 'package:calon_mantoe/features/cashier/domain/entities/cashier_session_summary.dart';
+import 'package:calon_mantoe/features/cashier/domain/entities/order_totals.dart';
 import 'package:calon_mantoe/features/cashier/domain/entities/place_order_request.dart';
 import 'package:calon_mantoe/features/cashier/domain/entities/pos_cart.dart';
 import 'package:calon_mantoe/features/cashier/domain/entities/pos_modifier.dart';
@@ -1167,6 +1168,72 @@ void main() {
     expect(placed.paymentMethod, 'transfer');
     expect(placed.amountPaid, isNull);
     expect(placed.items.single.product.name, 'Jeruk Yakult');
+  });
+
+  testWidgets('payment screen shows the totals the order stores', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1200, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final orderRepository = _FakeOrderRepository();
+
+    await tester.pumpWidget(_testApp(orderRepository: orderRepository));
+    await tester.pumpAndSettle();
+    await _openManualTab(tester);
+    for (final key in ['1', '2', '5', '0']) {
+      await tester.tap(find.text(key).first);
+      await tester.pumpAndSettle();
+    }
+    expect(find.text('Rp1.250'), findsOneWidget);
+    await tester.tap(find.byIcon(Icons.add_shopping_cart_outlined));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.widgetWithText(TextFormField, 'Deskripsi'),
+      'Kopi',
+    );
+    await tester.tap(
+      find.descendant(of: find.byType(Dialog), matching: find.text('Simpan')),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Bayar'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Persen'));
+    await tester.pumpAndSettle();
+    // 15% of 1250 is 187.5.
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Persentase diskon'),
+      '15',
+    );
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Nominal uang diterima'),
+      '2000',
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Diskon dihitung: Rp188'), findsOneWidget);
+    expect(find.text('-Rp188'), findsOneWidget);
+    expect(find.text('Rp1.062'), findsOneWidget);
+    expect(find.text('Rp938'), findsOneWidget);
+
+    await tester.ensureVisible(find.text('Simpan Pembayaran Tunai'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Simpan Pembayaran Tunai'));
+    await tester.pumpAndSettle();
+
+    final placed = orderRepository.lastPlaced!;
+    final stored = OrderTotals.compute(
+      items: placed.items,
+      discount: placed.discount,
+      paymentMethod: placed.paymentMethod,
+      amountPaid: placed.amountPaid,
+    );
+    expect(placed.discount, 188);
+    expect(stored.discount, 188);
+    expect(stored.total, 1062);
+    expect(stored.changeAmount, 938);
   });
 
   testWidgets('dine-in checkout sends table label and customer name', (
@@ -3300,25 +3367,25 @@ class _FakeOrderRepository implements OrderRepository {
   @override
   Future<PosOrder> placeOrder(PlaceOrderRequest request) async {
     lastPlaced = request;
-    final subtotal = request.items.fold<double>(
-      0,
-      (total, item) => total + item.subtotal,
+    // The same maths as LocalOrderRepository.
+    final totals = OrderTotals.compute(
+      items: request.items,
+      discount: request.discount,
+      paymentMethod: request.paymentMethod,
+      amountPaid: request.amountPaid,
     );
-    final total = subtotal - request.discount;
     return PosOrder(
       id: 102,
       orderNumber: 'ORD-TEST',
       clientOrderNumber: 'T1-261011-0001',
-      subtotal: subtotal,
-      discount: request.discount,
-      totalAmount: total,
+      subtotal: totals.subtotal.toDouble(),
+      discount: totals.discount.toDouble(),
+      totalAmount: totals.total.toDouble(),
       paymentMethod: request.paymentMethod,
       paymentStatus: 'paid',
       orderStatus: 'preparing',
-      amountPaid: request.amountPaid,
-      changeAmount: request.paymentMethod == 'cash'
-          ? (request.amountPaid ?? 0) - total
-          : null,
+      amountPaid: totals.amountPaid?.toDouble(),
+      changeAmount: totals.changeAmount?.toDouble(),
       cashierSessionId: request.sessionId,
       orderType: request.orderType,
       tableLabel: request.tableLabel,

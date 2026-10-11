@@ -10,6 +10,7 @@ import 'package:calon_mantoe/features/cashier/domain/entities/pos_modifier.dart'
 import 'package:calon_mantoe/features/cashier/domain/entities/product.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'backend_totals.dart';
 import 'test_database.dart';
 
 void main() {
@@ -217,6 +218,71 @@ void main() {
       'notes': null,
       'modifiers': <dynamic>[],
     });
+  });
+
+  test(
+    'placeOrder payload with a .5 discount passes the backend check',
+    () async {
+      final sessionId = await openSession();
+
+      await repository.placeOrder(
+        PlaceOrderRequest(
+          storeId: 1,
+          employeeId: 3,
+          sessionId: sessionId,
+          orderType: 'takeaway',
+          paymentMethod: 'cash',
+          // 15% of 1250 is 187.5.
+          discount: 1250 * 15 / 100,
+          amountPaid: 2000,
+          items: [CartItem.custom(name: 'Kopi', unitPrice: 1250, quantity: 1)],
+        ),
+      );
+
+      final payload = await lastOrderPayload();
+      expect(payload['subtotal'], 1250);
+      expect(payload['discount'], 188);
+      expect(payload['total'], 1062);
+      expect(payload['amount_paid'], 2000);
+      expect(payload['change'], 938);
+      for (final key in ['subtotal', 'discount', 'total', 'amount_paid']) {
+        expect(payload[key], isA<int>(), reason: key);
+      }
+      expect(payload['change'], isA<int>());
+      expect(backendAcceptsTotals(payload), isTrue);
+      final order = (await rows('orders')).single;
+      expect(order['discount'], 188);
+      expect(order['total'], 1062);
+      expect(order['change_amount'], 938);
+    },
+  );
+
+  test('placeOrder rounds unit prices and modifier deltas first', () async {
+    final sessionId = await openSession();
+    const honey = PosModifier(id: 6, name: 'Madu', priceDelta: 1500.5);
+
+    await repository.placeOrder(
+      PlaceOrderRequest(
+        storeId: 1,
+        employeeId: 3,
+        sessionId: sessionId,
+        orderType: 'takeaway',
+        paymentMethod: 'cash',
+        discount: 0,
+        amountPaid: 30000,
+        items: [
+          jeruk(modifiers: [honey]),
+        ],
+      ),
+    );
+
+    final payload = await lastOrderPayload();
+    // 11000 x 2 + 1501 x 1 x 2, as the server recomputes it.
+    expect(payload['subtotal'], 25002);
+    expect(payload['total'], 25002);
+    expect(payload['change'], 4998);
+    expect(backendAcceptsTotals(payload), isTrue);
+    expect((await rows('order_items')).single['subtotal'], 25002);
   });
 
   test('placeOrder leaves amount_paid and change null for non-cash', () async {

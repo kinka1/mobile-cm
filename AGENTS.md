@@ -58,6 +58,7 @@ These must keep holding after any change. Most are enforced by the backend too; 
 6. A checked-out order is `paid` and `preparing`, and the backend deducts stock. A `completed` order cannot change status.
 7. **Money and time:**
    - Rupiah amounts display as whole numbers: `Rp1.500.000`, with negatives as `-Rp150.000`.
+   - Order totals are whole rupiah from `OrderTotals`, computed exactly as the backend checks them: rounded unit prices and modifier deltas, the discount rounded before it is clamped, total = subtotal − discount, change = paid − total. The payment screen shows these values, so the screen, the stored order and the server agree.
    - Times display in WIB (UTC+7).
 8. **HTTP 401 on a request that carried a token:** clear the token, return to the login page, and show "Sesi login tidak valid. Silakan login ulang.". A failed login keeps the backend's message. The local database and outbox are kept; queued data is sent after the next login.
 9. Receipts print only on explicit user action, never automatically.
@@ -154,7 +155,6 @@ Each feature under `lib/features/<feature>/` (`auth`, `cashier`, `products`, `st
 ### Known exceptions (existing debt — don't copy, don't expand)
 
 - Some logic still sits in widgets:
-  - payment totals, discount and change in `payment_screen.dart`;
   - store-switch orchestration in `store_selector.dart`;
   - cash reconciliation in `sold_products_screen.dart`.
   Move it to the application layer when you next touch that code; don't add more.
