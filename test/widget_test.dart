@@ -23,11 +23,13 @@ import 'package:calon_mantoe/features/cashier/application/cart_providers.dart';
 import 'package:calon_mantoe/features/cashier/application/cashier_session_providers.dart';
 import 'package:calon_mantoe/features/cashier/application/menu_cache_refresher.dart';
 import 'package:calon_mantoe/features/cashier/application/menu_providers.dart';
+import 'package:calon_mantoe/features/cashier/application/offline_bootstrapper.dart';
 import 'package:calon_mantoe/features/cashier/application/printer_providers.dart';
 import 'package:calon_mantoe/features/cashier/data/models/pos_menu_product_model.dart';
 import 'package:calon_mantoe/features/cashier/data/repositories/api_menu_repository.dart';
 import 'package:calon_mantoe/features/cashier/data/models/pos_cart_model.dart';
 import 'package:calon_mantoe/features/cashier/data/models/pos_order_model.dart';
+import 'package:calon_mantoe/features/cashier/data/repositories/api_cart_repository.dart';
 import 'package:calon_mantoe/features/cashier/domain/entities/cart_item.dart';
 import 'package:calon_mantoe/features/cashier/domain/entities/cash_movement.dart';
 import 'package:calon_mantoe/features/cashier/domain/entities/cashier_session.dart';
@@ -440,6 +442,44 @@ void main() {
     expect(find.text('Username'), findsOneWidget);
     expect(find.text('Password'), findsOneWidget);
     expect(find.text('Masuk'), findsOneWidget);
+  });
+
+  testWidgets('needsConnection shows the setup card', (tester) async {
+    await tester.pumpWidget(
+      _testApp(
+        bootstrapper: _FakeBootstrapper([BootstrapStatus.needsConnection]),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Siapkan mode offline'), findsOneWidget);
+    expect(
+      find.text(
+        'Butuh koneksi internet sekali untuk menyiapkan menu dan sesi kasir di tablet ini.',
+      ),
+      findsOneWidget,
+    );
+    expect(find.text('Coba Lagi'), findsOneWidget);
+    expect(find.text('Cari Produk'), findsNothing);
+  });
+
+  testWidgets('Coba Lagi runs the setup again and opens the cashier', (
+    tester,
+  ) async {
+    final bootstrapper = _FakeBootstrapper([
+      BootstrapStatus.needsConnection,
+      BootstrapStatus.ready,
+    ]);
+    await tester.pumpWidget(_testApp(bootstrapper: bootstrapper));
+    await tester.pumpAndSettle();
+    expect(bootstrapper.calls, 1);
+
+    await tester.tap(find.text('Coba Lagi'));
+    await tester.pumpAndSettle();
+
+    expect(bootstrapper.calls, 2);
+    expect(find.text('Siapkan mode offline'), findsNothing);
+    expect(find.text('Cari Produk'), findsOneWidget);
   });
 
   testWidgets('renders transaction screen when session is null', (
@@ -2491,6 +2531,58 @@ void main() {
     expect(await tokenStorage.readToken(), isNull);
   });
 
+  test(
+    'ApiCartRepository.getCarts reads the active carts with items',
+    () async {
+      dotenv.loadFromString(envString: 'API_BASE_URL=https://api.test');
+      final dio = Dio(BaseOptions(baseUrl: 'https://api.test'))
+        ..httpClientAdapter = _FakeHttpAdapter({
+          '/pos/carts': (
+            200,
+            {
+              'status': 'sukses',
+              'message': 'ok',
+              'data': [
+                {
+                  'id': 90,
+                  'store_id': 1,
+                  'name': 'Meja 1',
+                  'status': 'active',
+                  'items': [
+                    {
+                      'id': 5,
+                      'type': 'menu',
+                      'product_id': 7,
+                      'product_name': 'Nasi Goreng',
+                      'quantity': 2,
+                      'unit_price': 20000,
+                      'notes': 'tanpa pedas',
+                      'modifiers': [
+                        {'id': 1, 'name': 'Telur', 'price_delta': 3000},
+                      ],
+                    },
+                  ],
+                },
+                {'id': 91, 'store_id': 1, 'name': 'Meja 2', 'status': 'active'},
+              ],
+            },
+          ),
+        });
+      final repository = ApiCartRepository(
+        ApiClient(tokenStorage: _FakeTokenStorage('token'), dio: dio),
+      );
+
+      final carts = await repository.getCarts(storeId: 1);
+
+      expect(carts.map((cart) => cart.name), ['Meja 1', 'Meja 2']);
+      expect(carts.first.items, hasLength(1));
+      expect(carts.first.items.single.product.name, 'Nasi Goreng');
+      expect(carts.first.items.single.quantity, 2);
+      expect(carts.first.items.single.modifiers.single.name, 'Telur');
+      expect(carts.last.items, isEmpty);
+    },
+  );
+
   test('rejected token uses the session expired message', () async {
     dotenv.loadFromString(envString: 'API_BASE_URL=https://api.test');
     final dio = Dio(BaseOptions(baseUrl: 'https://api.test'))
@@ -2558,9 +2650,13 @@ Widget _testApp({
   PrinterController? printerController,
   _FakeSyncController? syncController,
   _FakeAuthRepository? authRepository,
+  _FakeBootstrapper? bootstrapper,
 }) {
   return ProviderScope(
     overrides: [
+      offlineBootstrapperProvider.overrideWithValue(
+        bootstrapper ?? _FakeBootstrapper(),
+      ),
       authControllerProvider.overrideWith(
         () => _FakeAuthController(authenticated: authenticated),
       ),
@@ -3308,6 +3404,29 @@ class _FakeSyncController extends SyncController {
     attentionCalls++;
     return attentionEntries;
   }
+}
+
+class _FakeBootstrapper implements OfflineBootstrapper {
+  _FakeBootstrapper([List<BootstrapStatus> results = const []])
+    : _results = [...results];
+
+  final List<BootstrapStatus> _results;
+  int calls = 0;
+
+  @override
+  Future<bool> isReady(int storeId) async => true;
+
+  @override
+  Future<BootstrapStatus> ensureReady({
+    required int storeId,
+    required int employeeId,
+  }) async {
+    calls++;
+    return _results.isEmpty ? BootstrapStatus.ready : _results.removeAt(0);
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
 class _FakeMenuCacheRefresher implements MenuCacheRefresher {

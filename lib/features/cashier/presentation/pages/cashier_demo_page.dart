@@ -9,6 +9,7 @@ import 'package:calon_mantoe/features/auth/domain/entities/auth_store.dart';
 import 'package:calon_mantoe/features/cashier/application/cart_providers.dart';
 import 'package:calon_mantoe/features/cashier/application/cashier_session_providers.dart';
 import 'package:calon_mantoe/features/cashier/application/menu_providers.dart';
+import 'package:calon_mantoe/features/cashier/application/offline_bootstrapper.dart';
 import 'package:calon_mantoe/features/cashier/application/printer_providers.dart';
 import 'package:calon_mantoe/features/cashier/domain/entities/cart_item.dart';
 import 'package:calon_mantoe/features/cashier/domain/entities/cash_movement.dart';
@@ -62,7 +63,8 @@ class CashierDemoPage extends ConsumerStatefulWidget {
   ConsumerState<CashierDemoPage> createState() => _CashierDemoPageState();
 }
 
-class _CashierDemoPageState extends ConsumerState<CashierDemoPage> {
+class _CashierDemoPageState extends ConsumerState<CashierDemoPage>
+    with WidgetsBindingObserver {
   CashierScreen _screen = CashierScreen.transaction;
   bool _sidebarExpanded = false;
   int? _selectedSessionId;
@@ -76,6 +78,20 @@ class _CashierDemoPageState extends ConsumerState<CashierDemoPage> {
     // Build the sync controller as soon as the cashier opens, so the startup
     // sync and its timer do not depend on which screen is visible.
     ref.read(syncControllerProvider);
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      ref.read(syncControllerProvider.notifier).onResumed();
+    }
   }
 
   void _open(CashierScreen screen) {
@@ -151,6 +167,23 @@ class _CashierDemoPageState extends ConsumerState<CashierDemoPage> {
 
   @override
   Widget build(BuildContext context) {
+    final readiness = ref.watch(offlineReadinessProvider);
+    if (readiness.isLoading) {
+      return const Scaffold(
+        body: Center(child: CircularProgressIndicator(color: AppColors.red)),
+      );
+    }
+    if (readiness.value != BootstrapStatus.ready) {
+      return Scaffold(
+        body: _OfflineSetupCard(
+          onRetry: () => ref.invalidate(offlineReadinessProvider),
+        ),
+      );
+    }
+    return _buildCashier(context);
+  }
+
+  Widget _buildCashier(BuildContext context) {
     final width = MediaQuery.sizeOf(context).width;
     final wide = width >= 900;
 
@@ -226,6 +259,58 @@ class _CashierDemoPageState extends ConsumerState<CashierDemoPage> {
             },
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// Shown on the first run of a store when the setup could not reach the
+/// server.
+class _OfflineSetupCard extends StatelessWidget {
+  const _OfflineSetupCard({required this.onRetry});
+
+  final VoidCallback onRetry;
+
+  @override
+  Widget build(BuildContext context) {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 420),
+          child: Container(
+            padding: const EdgeInsets.all(24),
+            decoration: BoxDecoration(
+              color: AppColors.surface,
+              borderRadius: BorderRadius.circular(8),
+              border: Border.all(color: AppColors.line),
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const Text('Siapkan mode offline', style: _Styles.heading),
+                const SizedBox(height: 8),
+                const Text(
+                  'Butuh koneksi internet sekali untuk menyiapkan menu dan sesi kasir di tablet ini.',
+                  style: TextStyle(color: AppColors.muted, fontSize: 14),
+                ),
+                const SizedBox(height: 20),
+                FilledButton(
+                  onPressed: onRetry,
+                  style: FilledButton.styleFrom(
+                    backgroundColor: AppColors.red,
+                    padding: const EdgeInsets.all(16),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(4),
+                    ),
+                  ),
+                  child: const Text('Coba Lagi'),
+                ),
+              ],
+            ),
+          ),
+        ),
       ),
     );
   }

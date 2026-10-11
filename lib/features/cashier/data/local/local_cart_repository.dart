@@ -90,20 +90,7 @@ class LocalCartRepository implements CartRepository {
     await db.transaction((txn) async {
       await _requireRow(txn, cartId);
       await txn.delete('cart_items', where: 'cart_id = ?', whereArgs: [cartId]);
-      for (var position = 0; position < items.length; position++) {
-        final item = items[position];
-        await txn.insert('cart_items', {
-          'cart_id': cartId,
-          'position': position,
-          'type': item.type,
-          'product_id': item.isCustom ? null : item.product.id,
-          'name': item.displayName,
-          'unit_price': item.unitPriceAmount.round(),
-          'quantity': item.quantity,
-          'notes': item.notes,
-          'modifiers_json': jsonEncode(_modifiersJson(item)),
-        });
-      }
+      await _insertItems(txn, cartId, items);
       await txn.update(
         'carts',
         {'updated_at': _timestamp},
@@ -126,6 +113,40 @@ class LocalCartRepository implements CartRepository {
         whereArgs: [cartId],
       );
     });
+  }
+
+  /// Stores a cart read from the server, with its items, inside [txn]. Used by
+  /// the first-run bootstrap; the server ids are not kept.
+  Future<void> importCart(Transaction txn, PosCart cart) async {
+    final timestamp = _timestamp;
+    final id = await txn.insert('carts', {
+      'store_id': cart.storeId,
+      'name': cart.name,
+      'created_at': timestamp,
+      'updated_at': timestamp,
+    });
+    await _insertItems(txn, id, cart.items);
+  }
+
+  Future<void> _insertItems(
+    DatabaseExecutor txn,
+    int cartId,
+    List<CartItem> items,
+  ) async {
+    for (var position = 0; position < items.length; position++) {
+      final item = items[position];
+      await txn.insert('cart_items', {
+        'cart_id': cartId,
+        'position': position,
+        'type': item.type,
+        'product_id': item.isCustom ? null : item.product.id,
+        'name': item.displayName,
+        'unit_price': item.unitPriceAmount.round(),
+        'quantity': item.quantity,
+        'notes': item.notes,
+        'modifiers_json': jsonEncode(_modifiersJson(item)),
+      });
+    }
   }
 
   Future<Map<String, Object?>> _requireRow(
