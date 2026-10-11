@@ -146,7 +146,12 @@ class _CashierDemoPageState extends ConsumerState<CashierDemoPage>
       ).showSnackBar(SnackBar(content: Text(blocker)));
       return;
     }
-    await ref.read(authControllerProvider.notifier).logout();
+    try {
+      await ref.read(authControllerProvider.notifier).logout();
+    } catch (error) {
+      // The cashier is signed out locally anyway; only the server call failed.
+      AppLogger.error('AUTH', 'logout request failed', error);
+    }
   }
 
   Future<void> _payOrOpenCashWarning() async {

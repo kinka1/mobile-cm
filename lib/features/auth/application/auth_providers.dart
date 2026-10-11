@@ -86,10 +86,16 @@ class AuthController extends AsyncNotifier<AuthState> {
     );
   }
 
+  /// Always signs out locally, even when the server call fails: the
+  /// repository has cleared the token and the cached user by then. A server
+  /// failure is rethrown for the caller to log.
   Future<void> logout() async {
     AppLogger.info('AUTH', 'logout requested');
-    await ref.read(authRepositoryProvider).logout();
-    state = const AsyncData(AuthState.unauthenticated());
+    try {
+      await ref.read(authRepositoryProvider).logout();
+    } finally {
+      state = const AsyncData(AuthState.unauthenticated());
+    }
   }
 
   Future<void> _expireSession() async {

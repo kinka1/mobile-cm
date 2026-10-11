@@ -567,6 +567,28 @@ void main() {
     expect(authRepository.logoutCalls, 0);
   });
 
+  testWidgets('a failed logout request still opens the login page', (
+    tester,
+  ) async {
+    final authRepository = _FakeAuthRepository(
+      logoutError: const ApiException('Tidak dapat terhubung ke server POS.'),
+    );
+    await tester.pumpWidget(
+      _testApp(hasOpenSession: false, authRepository: authRepository),
+    );
+    await tester.pumpAndSettle();
+
+    final scaffold = tester.firstState<ScaffoldState>(find.byType(Scaffold));
+    scaffold.openDrawer();
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Keluar'));
+    await tester.pumpAndSettle();
+
+    expect(authRepository.logoutCalls, 1);
+    expect(find.text('Masuk'), findsOneWidget);
+    expect(find.text('Tidak dapat terhubung ke server POS.'), findsNothing);
+  });
+
   testWidgets('logout is refused while rejected data needs attention', (
     tester,
   ) async {
@@ -3248,6 +3270,9 @@ class _FakeAuthController extends AuthController {
 }
 
 class _FakeAuthRepository implements AuthRepository {
+  _FakeAuthRepository({this.logoutError});
+
+  final Object? logoutError;
   int logoutCalls = 0;
   final switchedStoreIds = <int>[];
 
@@ -3315,6 +3340,8 @@ class _FakeAuthRepository implements AuthRepository {
   @override
   Future<void> logout() async {
     logoutCalls++;
+    final error = logoutError;
+    if (error != null) throw error;
   }
 }
 

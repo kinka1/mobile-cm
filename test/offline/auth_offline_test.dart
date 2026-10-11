@@ -279,6 +279,34 @@ void main() {
     expect(tokens.token, isNull);
   });
 
+  test('a failed server logout still signs out locally', () async {
+    final database = await openTestDatabase();
+    final tokens = _MemoryTokenStorage('stored-token');
+    final repository = ApiAuthRepository(
+      ApiClient(
+        dio: _dioAnswering({'/me': _userJson}, failing: {'/auth/logout'}),
+      ),
+      tokens,
+      AuthUserCache(database.kv),
+    );
+    final container = _container(tokens: tokens, repository: repository);
+    expect(
+      (await container.read(authControllerProvider.future)).isAuthenticated,
+      isTrue,
+    );
+
+    await expectLater(
+      container.read(authControllerProvider.notifier).logout(),
+      throwsA(isA<ApiException>()),
+    );
+
+    final auth = container.read(authControllerProvider);
+    expect(auth.hasError, isFalse);
+    expect(auth.value?.isAuthenticated, isFalse);
+    expect(tokens.token, isNull);
+    expect(await repository.cachedUser(), isNull);
+  });
+
   test('cache follows getMe and updateCurrentStore', () async {
     final database = await openTestDatabase();
     final cache = AuthUserCache(database.kv);
