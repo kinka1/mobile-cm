@@ -1,3 +1,4 @@
+import 'package:calon_mantoe/features/sync/domain/entities/sync_state.dart';
 import 'package:calon_mantoe/features/cashier/domain/entities/pos_modifier.dart';
 
 class PosOrder {
@@ -18,6 +19,10 @@ class PosOrder {
     this.tableLabel,
     this.customerName,
     this.createdAt,
+    this.localId,
+    this.clientOrderNumber,
+    this.syncState = SyncState.synced,
+    this.syncError,
   });
 
   final int id;
@@ -36,6 +41,10 @@ class PosOrder {
   final String? customerName;
   final String? createdAt;
   final List<PosOrderItem> details;
+  final String? localId;
+  final String? clientOrderNumber;
+  final SyncState syncState;
+  final String? syncError;
 }
 
 class PosOrderItem {

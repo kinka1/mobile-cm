@@ -1,3 +1,5 @@
+import 'package:calon_mantoe/features/sync/domain/entities/sync_state.dart';
+
 class CashierSession {
   const CashierSession({
     required this.id,
@@ -8,6 +10,11 @@ class CashierSession {
     required this.openedAt,
     this.storeName,
     this.employeeName,
+    this.localId,
+    this.serverId,
+    this.syncState = SyncState.synced,
+    this.closedAt,
+    this.closingCash,
   });
 
   final int id;
@@ -18,6 +25,11 @@ class CashierSession {
   final String openedAt;
   final String? storeName;
   final String? employeeName;
+  final String? localId;
+  final int? serverId;
+  final SyncState syncState;
+  final String? closedAt;
+  final double? closingCash;
 
   bool get isOpen => status == 'open';
 }
