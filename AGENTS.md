@@ -1,56 +1,231 @@
-# calon_mantoe
+# calon_mantoe — Agent Guide
 
-Flutter cashier/POS prototype based on the screenshots in `ui example/`.
+Single source of truth for AI agents on this repo. opencode reads this file directly; Claude Code reads it through `CLAUDE.md`. When a change makes something here wrong, update this file in the same commit.
 
-## Required Skill Usage
+## 1. Product context
 
-Before making any Flutter application code change, load and follow `flutter-clean-riverpod-generator`.
+- **What:** Flutter cashier/POS app ("Calon Mantoe Taste") for the Calon Mantu F&B outlets. It is a client of the internal Laravel backend "Calon Mantu" (REST, Sanctum bearer token).
+- **Who:** cashiers/operators. Each user is an employee (`employee_id`) and works in one store at a time (`current_store_id`), switching among the stores they can access.
+- **Where:** Android, tablet-first (landscape, sidebar at width ≥ 900), still usable on phones (drawer). Receipts print on a 58 mm Bluetooth Classic ESC/POS thermal printer.
+- **Language:** every user-facing string and error message is Indonesian.
+- **Out of scope:** payment gateways (Midtrans, BNI QRIS), payment webhooks, QR code generation, table-QR/self ordering, offline mode, kitchen display.
 
-Before making any cashier/POS UI change, layout change, navigation change, modal change, sidebar change, or anything referencing `ui example/`, load and follow `flutter-cashier-ui-from-examples`.
+## 2. Glossary
 
-Before editing opencode configuration, project skills, commands, agents, plugins, or files under `.opencode/`, load and follow `customize-opencode`.
+| UI term | Meaning | Code |
+|---|---|---|
+| Kasir / Operator | Logged-in user, must have `employee_id` | `AuthUser`, `AuthController` |
+| Toko / Outlet | Store the cashier works in; all POS data is scoped to it | `currentStoreId`, `_switchStore` in `store_selector.dart` |
+| Sesi kasir, Buka/Tutup Kasir | A cashier shift. Opens with *modal awal* (`opening_cash`), closes with counted `closing_cash` | `CashierSession`, `CurrentCashierSessionController` |
+| Uang Masuk / Uang Keluar | Cash added to / taken from the drawer during a session (`cash_in` / `cash_out`, with category and note) | `CashMovement` |
+| Rekap Kas | Cash recap: active-session card plus session history | `CashSummaryScreen` |
+| Detail Kas | Report for one session: sales by method, sold products, cash movements, reconciliation | `CashDetailScreen` |
+| Selisih | Difference: actual cash − cash expected by the system | `cashDifference` |
+| Daftar Produk Terjual | Products sold in one session, opened from Detail Kas | `SoldProductsScreen` |
+| Cart / Keranjang (Simpan) | Named cart saved on the backend (e.g. a table or customer); several can be open | `PosCart`, `CartController` |
+| Item manual | Free-text line with a manual price (tab "Manual") | `CartItem.custom` |
+| Modifier | Product add-on with a price delta | `PosModifier` |
+| Tipe order | `takeaway` or `dine_in_cashier` (with table label) | `PaymentScreen` |
+| Bayar | Checkout of the selected cart | `CartController.checkout` |
+| Cetak Struk / Cetak Pesanan | Customer receipt / kitchen ticket | `PrinterController` |
+| Riwayat | Order history | `HistoryScreen` |
+| Absen Masuk / Pulang | Attendance clock-in (GPS + selfie) / clock-out (GPS) | `AttendanceController` |
+| Stok bahan | Ingredient products (`product_type=ingredient`) and in/out adjustments | `stock` feature |
+| Produk menu | Menu products (`product_type=menu`): CRUD, soft delete, restore | `products` feature |
 
-If the user writes `gunakan skill ...`, load that named skill before doing any work.
+## 3. Business rules
 
-## Skill Trigger Guidance
+These must keep holding after any change. Most are enforced by the backend too; the app must not contradict them.
 
-For guaranteed cashier UI skill usage, the user can write:
+1. The user must be logged in and have an `employee_id`. All POS data is scoped to `auth.user.currentStoreId` (providers fall back to `1` when it is unknown).
+2. Switching store resets the local cart and menu filter and refreshes every store-scoped provider.
+3. Checkout needs an open cashier session for the store. One employee can have only one `open` session per store. Without a session, **Bayar** sends the cashier to Rekap Kas. Logout is blocked while a session is open.
+4. **Payment methods:** `cash`, `transfer` and `qris`. Transfer and QRIS are only *recorded*: the cashier confirms the payment outside the app. There is no gateway, no webhook and no QR generation. `amount_paid` is sent only for cash, must be ≥ the total, and change = paid − total.
+5. **Checkout flow** (`CartController.checkout`):
+   - Sync the cart (`PUT /pos/carts/{id}/items`, which replaces all items).
+   - Then `POST /pos/carts/{id}/checkout` with a UUID v4 idempotency key.
+   - On HTTP 409 or a network error, retry up to 3 times with the **same** key.
+   - Drop the key after success, after a 422, or when the cart changes.
+   - Never mutate the cart while a save or checkout is in flight.
+6. A checked-out order is `paid` and `preparing`, and the backend deducts stock. A `completed` order cannot change status.
+7. **Money and time:**
+   - Rupiah amounts display as whole numbers: `Rp1.500.000`, with negatives as `-Rp150.000`.
+   - Times display in WIB (UTC+7).
+8. **HTTP 401 on a request that carried a token:** clear the token, return to the login page, and show "Sesi login tidak valid. Silakan login ulang.". A failed login keeps the backend's message.
+9. Receipts print only on explicit user action, never automatically.
 
-```text
-gunakan skill flutter-cashier-ui-from-examples, <task>
+## 4. Architecture
+
+Feature-first Clean Architecture with Riverpod. Dependency direction:
+
+```
+presentation -> application -> domain <- data        core <- (everything)
 ```
 
-The project also provides the opencode command:
+Each feature under `lib/features/<feature>/` (`auth`, `cashier`, `products`, `stock`, `attendance`) has these layers:
 
-```text
-/flutter-ui <task>
-```
+| Layer | Contents |
+|---|---|
+| `domain/` | Entities and repository interfaces. Dart SDK only. |
+| `data/` | Models and `Api*Repository` implementations. The only place that touches `ApiClient`. |
+| `application/` | Riverpod providers and `Notifier`/`AsyncNotifier` controllers. Business rules live here. |
+| `presentation/` | Pages and widgets. They render and call controllers via `ref`. |
 
-Use `/flutter-ui` for tasks based on `ui example/` screenshots.
+**Networking (`lib/core/network/`)**
+- `ApiClient` wraps Dio and does the following:
+  - Attaches `Authorization: Bearer` from `TokenStorage`.
+  - Logs requests through `AppLogger` (debug builds only), with password and token fields redacted.
+  - Converts every `DioException` into an Indonesian `ApiException`.
+  - Emits on `unauthorized` when a token is rejected.
+- Backend responses use the envelope `{status, message, data}`. Parse them with `ApiResponse.fromJson`, and lists with `PaginatedResponse.fromJson`.
+- Presentation catches `ApiException` and shows `error.message`.
 
-## UI References
+**Auth**
+- `AuthController` validates the stored token against `/me` on startup.
+- `_AuthGate` in `lib/app/app.dart` shows `LoginPage` or `CashierDemoPage`.
 
-Reference screenshots live in `ui example/`:
+**Navigation**
+- There is no router package. `CashierDemoPage` holds a `CashierScreen` enum in `setState`, and shows `_SideMenu` at width ≥ 900 and `_DemoDrawer` below that.
+- Cashier screens are `part` files of `cashier_demo_page.dart` under `presentation/pages/cashier_demo/`. A new screen needs a `part`, an enum value and a `switch` arm.
 
-- `transaksi.jpeg`
-- `riwayat transaksi.jpeg`
-- `rekap kas.jpeg`
-- `detail kas1.jpeg`
-- `detail kas2.jpeg`
-- `detail kas3.jpeg`
-- `daftar produk terjual.jpeg`
-- `buka atau tutup kasir.jpeg`
+**Printing**
+- `BluetoothReceiptPrinter` (`cashier/data/repositories/`) writes in chunks and retries.
+- It falls back to the Android `MethodChannel`s `calon_mantoe/bluetooth_permissions` and `calon_mantoe/native_bluetooth_printer`, implemented in `android/app/src/main/kotlin/com/example/calon_mantoe/MainActivity.kt`.
+- Receipt bytes are built in `bluetooth_receipt_printer/receipt_bytes.dart`.
 
-Treat `detail kas1.jpeg`, `detail kas2.jpeg`, and `detail kas3.jpeg` as one scrollable `Detail Kas` page.
+**API contract**
+- `POS_FLUTTER_API_REFERENCE.md` describes the endpoints.
+- `POS_CART_SYNC_ITEMS_API.md` covers the sync (replace) mode for cart items, and `POS_CART_BULK_ITEMS_API.md` covers the bulk (add) mode.
 
-## Validation
+## 5. Constraints
 
-After Flutter code changes, run:
+### MUST
+
+- Write user-facing text and error messages in Indonesian.
+- Take every colour from `AppColors` and every size, radius and text style from the design system scale (§9). A value the scale lacks goes into `lib/app/theme/` and the design system first.
+- Keep the layer direction from §4:
+  - Presentation never imports `data/`, `ApiClient` or Dio.
+  - Domain imports only the Dart SDK and other domain files.
+  - Data never imports application or presentation.
+  - Core never imports features.
+- Put business rules and orchestration in application controllers, not widgets. Widgets use `ref.watch` to render and `ref.read` in handlers.
+- Hand-write every provider, model, `fromJson` and `copyWith`.
+- Convert transport and parsing errors in the data layer, and never swallow failures silently.
+- Fix bugs test-first: write a failing test, watch it fail, then fix.
+- Add tests to `test/widget_test.dart`, using hand-written `_Fake*` classes and the `_testApp(...)` overrides. Tests never hit the network.
+- Make the smallest correct change that matches the surrounding code.
+- Work on a branch (`<type>/<topic>`) and commit only when the user asks.
+
+### MUST NOT
+
+- No code generation:
+  - no `build_runner`, `riverpod_generator`, `riverpod_annotation`, `freezed`, `json_serializable` or `custom_lint`;
+  - no `*.g.dart` or `*.freezed.dart` files, and no `part '*.g.dart'` directives;
+  - no `@riverpod`, `@freezed` or `@JsonSerializable` annotations.
+- No hard-coded colours or fonts outside `lib/app/theme/`: no `Color(0x…)`, `Color.fromARGB`/`fromRGBO`, no `Colors.*` other than `white`, `transparent` and `black` (shadows only), no `fontFamily`.
+- No mocking packages (`mockito`, `mocktail`), no router package (`go_router`, `auto_route`), and no other state management (`provider`, `bloc`, `get`, `mobx`).
+- No new dependency without the user's approval.
+- No payment gateway, payment webhook, QR generation or table-QR ordering (see §3.4).
+- No commits directly to `main`/`master`, and no force pushes.
+- Do not rename the `asstes/` folder: the typo is intentional and matches `pubspec.yaml`.
+- Do not log tokens or passwords; use `AppLogger`, which `ApiClient` already sanitizes.
+- Do not change `.env` / `API_BASE_URL` without asking. It is bundled as an asset, so a change needs a full restart.
+
+### Known exceptions (existing debt — don't copy, don't expand)
+
+- `cashier/domain/repositories/order_repository.dart` imports `data/models/create_cash_order_request.dart`. The guard allowlists exactly this import.
+- Some logic still sits in widgets:
+  - payment totals, discount and change in `payment_screen.dart`;
+  - store-switch orchestration in `store_selector.dart`;
+  - the repository call in `cash_movement_dialog.dart`;
+  - cash reconciliation in `sold_products_screen.dart`.
+  Move it to the application layer when you next touch that code; don't add more.
+- `.agents/skills/flutter-clean-riverpod-generator` recommends `riverpod_generator`/`build_runner`. Ignore that part of the skill: this file wins.
+
+## 6. Quality gate
+
+After any Dart change:
 
 ```bash
+dart format . && flutter analyze && flutter test
+```
+
+Also run `flutter build apk --debug` when startup, routing, Android code or dependencies change. Never claim work is done without running the gate and reading its output.
+
+## 7. Enforcement
+
+The rules in §5 that a machine can check are enforced. Both tools share one rule module, `.agents/policy/policy.mjs`, whose tests run with `node --test .agents/policy/`.
+
+| What | Claude Code | opencode |
+|---|---|---|
+| Block codegen, banned packages, generated files, layer violations, hard-coded colours and fonts, commits on `main`, force push | `PreToolUse` hook → `.claude/hooks/guard.mjs` | `.opencode/plugin/guard.ts` (`tool.execute.before`) |
+| Ask before `pub add` and `git push` | guard hook (`ask`) + `permissions.ask` | `opencode.json` `permission.bash` |
+| Format Dart files after each edit | `PostToolUse` → `.claude/hooks/post-edit.mjs` | — |
+| Remind to sync the design system after `lib/app/theme/` changes | `PostToolUse` → `.claude/hooks/post-edit.mjs` | `guard.ts` (`tool.execute.after`) |
+| Quality gate before finishing (only when Dart files changed; skipped if that exact change already passed) | `Stop` → `.claude/hooks/gate.mjs` | follow §6 by hand / `/flutter-ui` |
+
+How it behaves:
+- The hooks need Node.js ≥ 18 on `PATH`. Without it the hooks error and fail open.
+- When a hook blocks you, fix the cause. Do not edit the hooks, settings or policy to get around a block unless the user explicitly asks.
+- To change a rule, edit `policy.mjs` **and** its test **and** §5 together.
+
+## 8. Commands and configuration
+
+```bash
+flutter pub get
+flutter run                      # needs a reachable API_BASE_URL (see .env)
 dart format .
 flutter analyze
 flutter test
+flutter test --plain-name 'cart checkout sends idempotency key'   # single test
+flutter build apk --debug
+node --test .agents/policy/      # guard rule tests
 ```
 
-Run `flutter build apk --debug` when startup, routing, Android behavior, or dependency changes are involved.
+- `API_BASE_URL` comes from `.env`, loaded in `main.dart` via `flutter_dotenv` and listed as an asset in `pubspec.yaml`.
+- `ApiClient.defaultBaseUrl` falls back to `--dart-define=API_BASE_URL=...`, then to `http://127.0.0.1:8000/api`.
+
+## 9. Design system and UI references
+
+When sources disagree, this order wins:
+
+1. `lib/app/theme/` (`AppColors`, `AppTheme`) for values.
+2. The **Calon Mantoe POS design system** for how values are used: <https://claude.ai/artifact/6773ZKEuC1iQwwz6twm5Xf>. Agents with the Artifact tool read `project/README.md` there, then the component's `README.md`. It is private; share it from its page so teammates can open it.
+3. The screenshots in `ui example/` for layout and flow only. Their font and some colours differ from the code; follow the code.
+
+Design rules (`[enforced]` = blocked by the agent hooks):
+- Colours only from `AppColors` `[enforced]`. Token names map to constants: `red`, `green`, `ink`, `muted`, `line`, `surface`, `grey`, `tabs-track` → `tabsTrack`, `keypad-surface` → `keypadSurface`, `keypad-key` → `keypadKey`; shadows use `AppColors.cardShadow`, `AppColors.keyShadow` or `Colors.black.withValues(alpha: …)`.
+- Roboto only, set once in `AppTheme` `[enforced]`. Text styles come from the design system scale: `page-title` 21/w800 (`_Styles.title`), `dialog-title` 22/w900, `heading` 16/w800 (`_Styles.heading`), body 14.
+- Radius: `4` for modal and cashier-session buttons, `6` for modal frames, search and cards, `8` for summary cards and quantity buttons, `999` for pills.
+- Modals use `_CashierModalFrame`; Batal (`surface`) left with flex 1, Simpan (`red`) right with flex 2.
+- `red` is for the main action and selected state only; `green` only for money in and OK status, always with a word or icon.
+- Money `Rp1.500.000`, negatives `-Rp150.000`; dates `Senin, 11 Okt 2026 14:05 WIB`.
+
+When `lib/app/theme/` changes, update the matching token in the design system (`project/tokens.json`) and this section in the same change. The agent hooks remind you, but do not block.
+
+Read the relevant screenshot before changing a screen it covers:
+
+- `transaksi`
+- `riwayat transaksi`
+- `rekap kas`
+- `detail kas1`..`3`
+- `daftar produk terjual`
+- `buka atau tutup kasir`
+
+Navigation rules for the cash screens:
+- `detail kas1/2/3` together form **one** scrollable Detail Kas page.
+- Detail Kas opens from a session-history row, not from the active-session card.
+- Daftar Produk Terjual opens from the button inside Detail Kas.
+- Rekap Kas, Detail Kas and Produk Terjual keep the same sidebar item selected.
+
+## 10. Skills
+
+Project skills live in `.agents/skills/`:
+
+- Before any Flutter code change, follow `flutter-clean-riverpod-generator`, minus its codegen advice (§5).
+- Before any cashier/POS UI, layout, navigation, modal or sidebar change, or anything referencing `ui example/`, follow `flutter-cashier-ui-from-examples`, together with the design rules in §9.
+- If the user writes `gunakan skill <name>`, load that skill before doing any work.
+
+opencode only:
+- Before editing opencode configuration, skills, commands, agents, plugins or files under `.opencode/`, load `customize-opencode`.
+- `/flutter-ui <task>` forces both skills and the gate for tasks based on `ui example/`.

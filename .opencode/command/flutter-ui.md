@@ -13,5 +13,5 @@ Rules:
 
 - Inspect the relevant files and screenshots before editing.
 - Keep changes feature-first under `lib/features/cashier/` unless app-wide theme or bootstrap changes are required.
-- Preserve behavior from `ui example/` screenshots.
+- Preserve behavior from `ui example/` screenshots, with colours, fonts and sizes from `lib/app/theme/` and the design system (AGENTS.md §9).
 - Run `dart format .`, `flutter analyze`, and `flutter test` after edits.

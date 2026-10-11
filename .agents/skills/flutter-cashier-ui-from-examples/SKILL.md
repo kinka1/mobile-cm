@@ -78,12 +78,14 @@ Before editing:
 
 1. Load `flutter-clean-riverpod-generator` as the general Flutter architecture skill when changing application code.
 2. Read the relevant source files under `lib/`.
-3. Read the relevant screenshot from `ui example/` when requested.
+3. Read the design rules in `AGENTS.md` §9 and, when you can, the Calon Mantoe POS design system it links (its `README.md`, then the component's `README.md`).
+4. Read the relevant screenshot from `ui example/` when requested. Screenshots decide layout and flow; colours, fonts and sizes come from `lib/app/theme/` and the design system.
 
 When editing:
 
 - Make the smallest correct change.
 - Prefer existing widgets, colors, spacing patterns, and feature structure.
+- Take every colour from `AppColors` and sizes, radii and text styles from the design system scale; never hard-code `Color(0x…)`, `Colors.*` (except `white`, `transparent`, `black` for shadows) or `fontFamily`. A missing value goes into `lib/app/theme/` and the design system first.
 - Avoid speculative abstractions.
 - Keep local dummy data in the cashier feature data layer.
 - Put reusable UI primitives near the cashier presentation layer unless shared by multiple features.
