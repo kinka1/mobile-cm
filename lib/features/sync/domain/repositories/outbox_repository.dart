@@ -6,10 +6,13 @@ abstract class OutboxRepository {
   /// Moves rows left `in_flight` by a crash back to `pending`.
   Future<void> resetInFlight();
 
+  /// See `selectBatch` for [ignoreBackoff] and [exclude].
   Future<List<OutboxEntry>> nextBatch({
     required int storeId,
     required DateTime now,
     int limit = 20,
+    bool ignoreBackoff = false,
+    Set<int> exclude = const {},
   });
 
   Future<void> markInFlight(List<int> ids);

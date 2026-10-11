@@ -7,10 +7,16 @@ import 'entities/outbox_entry.dart';
 /// close waits for every other entry of its session. A session open also
 /// waits for every earlier session close that is not sent before it, so the
 /// server never sees a new session while the previous one is still open.
+///
+/// With [ignoreBackoff], a pending entry is due whatever its next attempt
+/// time. Entries in [exclude] are never picked, but still hold the entries
+/// that wait for them.
 List<OutboxEntry> selectBatch(
   List<OutboxEntry> ordered, {
   required DateTime now,
   int limit = 20,
+  bool ignoreBackoff = false,
+  Set<int> exclude = const {},
 }) {
   final selected = <OutboxEntry>[];
   final selectedIds = <int>{};
@@ -20,8 +26,9 @@ List<OutboxEntry> selectBatch(
   for (final entry in ordered) {
     if (selected.length >= limit) break;
     if (entry.state != OutboxState.pending) continue;
+    if (exclude.contains(entry.id)) continue;
     final next = entry.nextAttemptAt;
-    if (next != null && next.isAfter(now)) continue;
+    if (!ignoreBackoff && next != null && next.isAfter(now)) continue;
 
     final waitsForEarlierClose =
         entry.type == SyncEntryType.sessionOpen &&

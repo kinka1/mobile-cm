@@ -190,6 +190,44 @@ void main() {
       },
     );
 
+    test('selectBatch sends entries in backoff only when told to', () {
+      final queue = [
+        _entry(
+          1,
+          SyncEntryType.order,
+          'X',
+          nextAttemptAt: _now.add(const Duration(minutes: 5)),
+        ),
+        _entry(2, SyncEntryType.order, 'X'),
+      ];
+      expect(_ids(selectBatch(queue, now: _now)), [2]);
+      expect(_ids(selectBatch(queue, now: _now, ignoreBackoff: true)), [1, 2]);
+    });
+
+    test('selectBatch keeps the hold rules while ignoring backoff', () {
+      final later = _now.add(const Duration(minutes: 5));
+      final queue = [
+        _entry(1, SyncEntryType.order, 'X', state: OutboxState.failed),
+        _entry(2, SyncEntryType.sessionClose, 'X', nextAttemptAt: later),
+        _entry(3, SyncEntryType.sessionOpen, 'Y', nextAttemptAt: later),
+        _entry(4, SyncEntryType.order, 'Y', nextAttemptAt: later),
+        _entry(5, SyncEntryType.order, 'Z', nextAttemptAt: later),
+      ];
+      expect(_ids(selectBatch(queue, now: _now, ignoreBackoff: true)), [5]);
+    });
+
+    test('selectBatch skips excluded entries but lets them hold others', () {
+      final queue = [
+        _entry(1, SyncEntryType.sessionOpen, 'X'),
+        _entry(2, SyncEntryType.order, 'X'),
+        _entry(3, SyncEntryType.order, 'Y'),
+      ];
+      expect(
+        _ids(selectBatch(queue, now: _now, ignoreBackoff: true, exclude: {1})),
+        [3],
+      );
+    });
+
     test('selectBatch respects the limit of 20', () {
       final queue = [
         for (var i = 1; i <= 45; i++) _entry(i, SyncEntryType.order, 'X'),

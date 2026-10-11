@@ -38,6 +38,9 @@ class SyncRoundResult {
 
 /// Runs one sync round: sends the outbox in FIFO batches until it is empty or
 /// a whole request fails. It has no timers and does not guard concurrency.
+///
+/// A round sends each entry at most once. With `ignoreBackoff` it also sends
+/// pending entries whose next attempt time has not come yet.
 class SyncEngine {
   SyncEngine({required this.outbox, required this.remote, required this.now});
 
@@ -47,23 +50,30 @@ class SyncEngine {
   final SyncRepository remote;
   final DateTime Function() now;
 
-  Future<SyncRoundResult> run({required int storeId}) async {
+  Future<SyncRoundResult> run({
+    required int storeId,
+    bool ignoreBackoff = false,
+  }) async {
     await outbox.resetInFlight();
 
     var sent = 0;
     var ok = 0;
     var rejected = 0;
     Duration? latency;
+    final sentIds = <int>{};
 
     while (true) {
       final batch = await outbox.nextBatch(
         storeId: storeId,
         now: now(),
         limit: _batchSize,
+        ignoreBackoff: ignoreBackoff,
+        exclude: sentIds,
       );
       if (batch.isEmpty) break;
 
       final ids = [for (final entry in batch) entry.id];
+      sentIds.addAll(ids);
       await outbox.markInFlight(ids);
 
       final List<SyncResult> results;

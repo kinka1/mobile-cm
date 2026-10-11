@@ -34,6 +34,8 @@ class SqliteOutboxRepository implements OutboxRepository {
     required int storeId,
     required DateTime now,
     int limit = 20,
+    bool ignoreBackoff = false,
+    Set<int> exclude = const {},
   }) async {
     final db = await _db.database;
     final rows = await db.query(
@@ -42,7 +44,13 @@ class SqliteOutboxRepository implements OutboxRepository {
       whereArgs: [storeId, OutboxState.pending.wire, OutboxState.failed.wire],
       orderBy: 'id',
     );
-    return selectBatch(rows.map(_toEntry).toList(), now: now, limit: limit);
+    return selectBatch(
+      rows.map(_toEntry).toList(),
+      now: now,
+      limit: limit,
+      ignoreBackoff: ignoreBackoff,
+      exclude: exclude,
+    );
   }
 
   @override

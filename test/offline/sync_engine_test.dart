@@ -207,6 +207,46 @@ void main() {
     expect(await outbox.attention(storeId: 1), hasLength(1));
   });
 
+  test(
+    'engine sends entries in backoff on request, each once per round',
+    () async {
+      await enqueue('a');
+      await enqueue('b');
+      await enqueue('c');
+      final offline = _FakeSyncRepository(
+        (_) => throw const ApiException('Tidak dapat terhubung ke server POS.'),
+      );
+      await engineFor(offline).run(storeId: 1);
+      final remote = _FakeSyncRepository(
+        (entries) => [
+          for (final e in entries)
+            e.entityLocalId == 'a'
+                ? SyncResult(
+                    localId: e.entityLocalId,
+                    status: SyncResultStatus.retry,
+                  )
+                : _ok(e),
+        ],
+      );
+
+      final waiting = await engineFor(remote).run(storeId: 1);
+      expect(remote.calls, isEmpty);
+      expect(waiting.sent, 0);
+
+      final result = await engineFor(
+        remote,
+      ).run(storeId: 1, ignoreBackoff: true);
+
+      expect(remote.calls, [
+        ['a', 'b', 'c'],
+      ]);
+      expect(result.sent, 3);
+      expect(result.ok, 2);
+      expect(result.networkFailed, isFalse);
+      expect((await outbox.counts(storeId: 1)).pending, 1);
+    },
+  );
+
   test('engine resets entries left in flight by a crash', () async {
     await enqueue('a');
     final db = await local.database;

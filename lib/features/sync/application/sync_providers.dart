@@ -170,25 +170,30 @@ class SyncController extends Notifier<SyncStatus> {
       return running;
     }
     if (!ref.mounted) return Future.value();
-    return _rounds = _runRounds();
+    return _rounds = _runRounds(ignoreBackoff: serverReached);
   }
 
   /// Runs a round, then one follow-up round when a trigger arrived during it
   /// and data is still pending, so data written mid-round does not wait for
   /// the timer. After a failed round only Cek & Sinkronkan that reached the
   /// server gets a follow-up; for other triggers the backoff timer takes over.
-  Future<void> _runRounds() async {
+  ///
+  /// Rounds started or forced by Cek & Sinkronkan also send entries that are
+  /// waiting in backoff.
+  Future<void> _runRounds({required bool ignoreBackoff}) async {
     try {
+      var ignore = ignoreBackoff;
       bool again;
       do {
         _triggeredDuringRound = false;
         _serverReachedDuringRound = false;
-        final round = await _runRound();
+        final round = await _runRound(ignoreBackoff: ignore);
         again =
             ref.mounted &&
             _triggeredDuringRound &&
             round.pending > 0 &&
             (!round.failed || _serverReachedDuringRound);
+        ignore = _serverReachedDuringRound;
       } while (again);
     } finally {
       _rounds = null;
@@ -196,12 +201,16 @@ class SyncController extends Notifier<SyncStatus> {
   }
 
   /// Runs one engine round and applies its outcome.
-  Future<({bool failed, int pending})> _runRound() async {
+  Future<({bool failed, int pending})> _runRound({
+    required bool ignoreBackoff,
+  }) async {
     _cancelTimer();
     state = state.copyWith(syncing: true);
     SyncRoundResult? result;
     try {
-      result = await ref.read(syncEngineProvider).run(storeId: _storeId);
+      result = await ref
+          .read(syncEngineProvider)
+          .run(storeId: _storeId, ignoreBackoff: ignoreBackoff);
     } catch (error) {
       AppLogger.error('SYNC', 'putaran sinkron gagal', error);
     }

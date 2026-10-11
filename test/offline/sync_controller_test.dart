@@ -107,14 +107,19 @@ class _FakeEngine implements SyncEngine {
   Future<SyncRoundResult> Function(int call) onRun = (_) async =>
       const SyncRoundResult();
   final stores = <int>[];
+  final ignoredBackoff = <bool>[];
   int _running = 0;
   int maxRunning = 0;
 
   int get calls => stores.length;
 
   @override
-  Future<SyncRoundResult> run({required int storeId}) async {
+  Future<SyncRoundResult> run({
+    required int storeId,
+    bool ignoreBackoff = false,
+  }) async {
     stores.add(storeId);
+    ignoredBackoff.add(ignoreBackoff);
     _running++;
     if (_running > maxRunning) maxRunning = _running;
     try {
@@ -345,6 +350,7 @@ void main() {
       await tester.pump();
       expect(engine.calls, 2);
       expect(engine.maxRunning, 1);
+      expect(engine.ignoredBackoff, [false, true]);
       expect(outcome, isNull);
 
       await tester.pump(const Duration(seconds: 10));
@@ -456,6 +462,7 @@ void main() {
     expect(engine.calls, 5);
     await tester.pump(const Duration(minutes: 10));
     expect(engine.calls, 5);
+    expect(engine.ignoredBackoff, everyElement(isFalse));
 
     container.dispose();
   });
@@ -487,6 +494,23 @@ void main() {
     expect(engine.stores, [5]);
     expect(container.read(syncControllerProvider).pending, 2);
   });
+
+  test(
+    'syncNow rounds ignore backoff, nudge and resume rounds do not',
+    () async {
+      engine.onRun = (_) async => _delivered();
+      final container = await startController();
+      addTearDown(container.dispose);
+      final controller = controllerOf(container);
+
+      await controller.nudge();
+      await controller.syncNow();
+      controller.onResumed();
+      await pumpEventQueue();
+
+      expect(engine.ignoredBackoff, [false, true, false]);
+    },
+  );
 
   test('slow responses show Lambat', () async {
     final container = await startController();
