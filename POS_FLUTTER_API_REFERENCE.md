@@ -1654,4 +1654,6 @@ Respons non-200 menghentikan putaran sinkron, dan entri di batch itu tetap antri
 | 403 / 422 | Putaran berhenti dengan pesan galat; entri tetap antri |
 | 5xx, 429, atau jaringan gagal | Status jaringan menjadi offline; coba lagi dengan jeda di atas |
 
+Logout dan ganti toko ditolak selama masih ada entri yang antri atau "Perlu perhatian" (ditolak, atau 8 kali `retry`). Entri itu harus terkirim, dicoba lagi, atau diabaikan dulu.
+
 Aplikasi juga memanggil `GET /api/me` untuk "Cek & Sinkronkan" (mengukur latensi; balasan 3 detik atau lebih ditampilkan "Lambat").

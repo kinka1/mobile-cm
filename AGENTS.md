@@ -45,8 +45,8 @@ These must keep holding after any change. Most are enforced by the backend too; 
 1. The user must be logged in and have an `employee_id`. All POS data is scoped to `auth.user.currentStoreId` (providers fall back to `1` when it is unknown).
 2. Switching store resets the local cart and menu filter and refreshes every store-scoped provider.
 3. Checkout needs an open cashier session for the store. One employee can have only one `open` session per store. Without a session, **Bayar** sends the cashier to Rekap Kas. Logout is blocked while a session is open.
-   - Closing the cashier first tries to sync for 10 s, then warns with "{n} data belum terkirim. Data akan dikirim otomatis saat jaringan tersedia." and closes locally.
-   - Logout and store switch are refused while data is queued (`pendingSyncBlocker`), with "Masih ada {n} data belum terkirim. Sinkronkan dulu.".
+   - Closing the cashier first tries to sync for 10 s, then warns with "{n} data belum terkirim. Data akan dikirim otomatis saat jaringan tersedia." and closes locally. When nothing is unsent but entries need attention, it says "Kasir berhasil ditutup. {n} data perlu perhatian di menu Sinkronisasi.".
+   - Logout and store switch are refused while data is queued or needs attention (pending, rejected or stuck; `pendingSyncBlocker`), with "Masih ada {n} data belum terkirim. Sinkronkan dulu.".
    - Store switch needs the network (it calls the backend), with "Ganti toko butuh koneksi internet.".
    - Ignoring a rejected `session_open` also ignores that session's queued data. The session then takes no new orders or cash movements ("Sesi kasir ini tidak disinkronkan. Tutup kasir lalu buka kasir baru."), and closing it stays local: no `session_close` is queued.
 4. **Payment methods:** `cash`, `transfer` and `qris`. Transfer and QRIS are only *recorded*: the cashier confirms the payment outside the app. There is no gateway, no webhook and no QR generation. `amount_paid` is sent only for cash, must be ≥ the total, and change = paid − total.

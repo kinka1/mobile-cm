@@ -85,6 +85,29 @@ final cashMovementsProvider = FutureProvider.family<List<CashMovement>, int>((
       .getCashMovements(sessionId: sessionId);
 });
 
+/// What closing the cashier left for the sync, measured after the sync
+/// attempt and before the close itself was queued.
+class CashierCloseOutcome {
+  const CashierCloseOutcome({required this.unsent, required this.attention});
+
+  /// Entries still waiting to be sent.
+  final int unsent;
+
+  /// Entries listed under "perlu perhatian" (rejected or stuck).
+  final int attention;
+
+  /// The message shown after closing.
+  String get message {
+    if (unsent > 0) {
+      return '$unsent data belum terkirim. Data akan dikirim otomatis saat jaringan tersedia.';
+    }
+    if (attention > 0) {
+      return 'Kasir berhasil ditutup. $attention data perlu perhatian di menu Sinkronisasi.';
+    }
+    return 'Kasir berhasil ditutup.';
+  }
+}
+
 class CurrentCashierSessionController extends AsyncNotifier<CashierSession?> {
   static const _closeSyncTimeout = Duration(seconds: 10);
 
@@ -164,9 +187,9 @@ class CurrentCashierSessionController extends AsyncNotifier<CashierSession?> {
   }
 
   /// Tries to send the queue for [_closeSyncTimeout], closes the session
-  /// locally, and returns how many entries were still waiting before the
-  /// close itself was queued.
-  Future<int> closeSession({
+  /// locally, and returns what was still unsent or needed attention before
+  /// the close itself was queued.
+  Future<CashierCloseOutcome> closeSession({
     required double closingCash,
     String? closingNotes,
   }) async {
@@ -187,7 +210,11 @@ class CurrentCashierSessionController extends AsyncNotifier<CashierSession?> {
     try {
       final sync = ref.read(syncControllerProvider.notifier);
       await sync.syncNow(timeout: _closeSyncTimeout);
-      final queued = ref.read(syncControllerProvider).pending;
+      final status = ref.read(syncControllerProvider);
+      final outcome = CashierCloseOutcome(
+        unsent: status.pending,
+        attention: status.attention,
+      );
       final closedSession = await ref
           .read(cashierSessionRepositoryProvider)
           .closeSession(
@@ -201,7 +228,7 @@ class CurrentCashierSessionController extends AsyncNotifier<CashierSession?> {
         'close cashier success sessionId=${closedSession.id} status=${closedSession.status}',
       );
       unawaited(sync.nudge());
-      return queued;
+      return outcome;
     } catch (error) {
       AppLogger.error('SESSION', 'close cashier failed', error);
       rethrow;

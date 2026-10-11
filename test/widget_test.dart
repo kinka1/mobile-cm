@@ -567,6 +567,67 @@ void main() {
     expect(authRepository.logoutCalls, 0);
   });
 
+  testWidgets('logout is refused while rejected data needs attention', (
+    tester,
+  ) async {
+    final authRepository = _FakeAuthRepository();
+    await tester.pumpWidget(
+      _testApp(
+        hasOpenSession: false,
+        authRepository: authRepository,
+        syncController: _FakeSyncController(
+          status: const SyncStatus(
+            network: NetworkState.online,
+            failed: 1,
+            stuck: 1,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final scaffold = tester.firstState<ScaffoldState>(find.byType(Scaffold));
+    scaffold.openDrawer();
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Keluar'));
+    await tester.pumpAndSettle();
+
+    expect(
+      find.text('Masih ada 2 data belum terkirim. Sinkronkan dulu.'),
+      findsOneWidget,
+    );
+    expect(authRepository.logoutCalls, 0);
+  });
+
+  testWidgets('store switch is refused while rejected data needs attention', (
+    tester,
+  ) async {
+    final authRepository = _FakeAuthRepository();
+    await tester.pumpWidget(
+      _testApp(
+        authRepository: authRepository,
+        syncController: _FakeSyncController(
+          status: const SyncStatus(network: NetworkState.online, failed: 3),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final scaffold = tester.firstState<ScaffoldState>(find.byType(Scaffold));
+    scaffold.openDrawer();
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Ganti Store'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Calon Mantu Cabang'));
+    await tester.pumpAndSettle();
+
+    expect(
+      find.text('Masih ada 3 data belum terkirim. Sinkronkan dulu.'),
+      findsOneWidget,
+    );
+    expect(authRepository.switchedStoreIds, isEmpty);
+  });
+
   testWidgets('store switch is refused while data is pending', (tester) async {
     final authRepository = _FakeAuthRepository();
     await tester.pumpWidget(
@@ -2398,6 +2459,44 @@ void main() {
     expect(find.text('Kasir berhasil ditutup.'), findsOneWidget);
   });
 
+  testWidgets('closing cashier with only rejected data points to the panel', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1200, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final sync = _FakeSyncController(
+      status: const SyncStatus(
+        network: NetworkState.online,
+        failed: 1,
+        stuck: 1,
+      ),
+    );
+    await tester.pumpWidget(_testApp(syncController: sync));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byIcon(Icons.account_balance_wallet_outlined).first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Tutup Kasir'));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Jumlah Uang Aktual'),
+      '550000',
+    );
+    await tester.tap(
+      find.descendant(of: find.byType(Dialog), matching: find.text('Simpan')),
+    );
+    await tester.pumpAndSettle();
+
+    expect(
+      find.text(
+        'Kasir berhasil ditutup. 2 data perlu perhatian di menu Sinkronisasi.',
+      ),
+      findsOneWidget,
+    );
+  });
+
   test('closing the cashier syncs for 10 seconds before closing', () async {
     final syncController = _FakeSyncController(
       status: const SyncStatus(network: NetworkState.online, pending: 2),
@@ -2417,12 +2516,16 @@ void main() {
     await container.read(authControllerProvider.future);
     await container.read(currentCashierSessionProvider.future);
 
-    final queued = await container
+    final outcome = await container
         .read(currentCashierSessionProvider.notifier)
         .closeSession(closingCash: 550000);
 
     expect(syncController.syncNowTimeouts, [const Duration(seconds: 10)]);
-    expect(queued, 2);
+    expect(outcome.unsent, 2);
+    expect(
+      outcome.message,
+      '2 data belum terkirim. Data akan dikirim otomatis saat jaringan tersedia.',
+    );
   });
 
   test('opening the cashier never waits for the store list', () async {

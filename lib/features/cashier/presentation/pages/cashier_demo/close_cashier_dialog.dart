@@ -118,7 +118,7 @@ void _showCloseCashierDialog(
 
                                     setState(() => isSubmitting = true);
                                     try {
-                                      final queued = await ref
+                                      final outcome = await ref
                                           .read(
                                             currentCashierSessionProvider
                                                 .notifier,
@@ -136,11 +136,7 @@ void _showCloseCashierDialog(
                                           pageContext,
                                         ).showSnackBar(
                                           SnackBar(
-                                            content: Text(
-                                              queued > 0
-                                                  ? '$queued data belum terkirim. Data akan dikirim otomatis saat jaringan tersedia.'
-                                                  : 'Kasir berhasil ditutup.',
-                                            ),
+                                            content: Text(outcome.message),
                                           ),
                                         );
                                       }

@@ -240,6 +240,18 @@ void main() {
     );
   });
 
+  test('rejected entries block leaving too', () {
+    expect(
+      pendingSyncBlocker(const SyncStatus(failed: 2)),
+      'Masih ada 2 data belum terkirim. Sinkronkan dulu.',
+    );
+    expect(
+      pendingSyncBlocker(const SyncStatus(pending: 1, failed: 1, stuck: 1)),
+      'Masih ada 3 data belum terkirim. Sinkronkan dulu.',
+    );
+    expect(pendingSyncBlocker(const SyncStatus()), isNull);
+  });
+
   test('stuck entries reach the status and are still sent', () async {
     outbox
       ..failed = 1
