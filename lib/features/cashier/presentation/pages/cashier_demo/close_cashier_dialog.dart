@@ -65,9 +65,11 @@ void _showCloseCashierDialog(
                       enabled: !isSubmitting,
                       minLines: 1,
                       maxLines: 3,
+                      maxLength: TextLimits.notes,
                       decoration: const InputDecoration(
                         hintText: 'Catatan',
                         border: OutlineInputBorder(),
+                        counterText: '',
                       ),
                     ),
                     const SizedBox(height: 26),

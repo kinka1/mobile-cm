@@ -154,9 +154,11 @@ Future<String?> _showItemNotesDialog(
                     controller: controller,
                     autofocus: true,
                     maxLines: 3,
+                    maxLength: TextLimits.notes,
                     decoration: const InputDecoration(
                       hintText: 'Contoh: less ice, less sugar',
                       border: OutlineInputBorder(),
+                      counterText: '',
                     ),
                     textInputAction: TextInputAction.newline,
                   ),

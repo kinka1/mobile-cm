@@ -575,9 +575,11 @@ Future<String?> _showManualDescriptionDialog(BuildContext context) async {
                       autofocus: true,
                       textCapitalization: TextCapitalization.sentences,
                       textInputAction: TextInputAction.done,
+                      maxLength: TextLimits.itemName,
                       decoration: const InputDecoration(
                         hintText: 'Deskripsi',
                         border: OutlineInputBorder(),
+                        counterText: '',
                       ),
                       validator: (value) =>
                           value == null || value.trim().isEmpty

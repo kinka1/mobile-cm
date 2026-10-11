@@ -22,6 +22,7 @@ import 'package:calon_mantoe/features/cashier/domain/entities/pos_order.dart';
 import 'package:calon_mantoe/features/cashier/domain/entities/printer_connection.dart';
 import 'package:calon_mantoe/features/cashier/domain/entities/product.dart';
 import 'package:calon_mantoe/features/cashier/domain/entities/product_category.dart';
+import 'package:calon_mantoe/features/cashier/domain/entities/text_limits.dart';
 import 'package:calon_mantoe/features/products/presentation/pages/product_management_page.dart';
 import 'package:calon_mantoe/features/stock/presentation/pages/stock_page.dart';
 import 'package:calon_mantoe/features/sync/application/pending_sync_guard.dart';

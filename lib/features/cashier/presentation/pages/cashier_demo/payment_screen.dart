@@ -154,20 +154,24 @@ class _PaymentScreenState extends ConsumerState<PaymentScreen> {
                               TextField(
                                 controller: _tableLabelController,
                                 textInputAction: TextInputAction.next,
+                                maxLength: TextLimits.tableLabel,
                                 onChanged: (_) => setState(() {}),
                                 decoration: const InputDecoration(
                                   hintText: 'Label meja, contoh: Meja 01',
                                   border: OutlineInputBorder(),
+                                  counterText: '',
                                 ),
                               ),
                             ],
                             const SizedBox(height: 12),
                             TextField(
                               controller: _customerNameController,
+                              maxLength: TextLimits.customerName,
                               onChanged: (_) => setState(() {}),
                               decoration: const InputDecoration(
                                 hintText: 'Nama customer (opsional)',
                                 border: OutlineInputBorder(),
+                                counterText: '',
                               ),
                             ),
                             const SizedBox(height: 26),

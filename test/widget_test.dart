@@ -1452,6 +1452,32 @@ void main() {
     expect(find.text('Pelanggan Meja 3'), findsOneWidget);
   });
 
+  testWidgets('payment fields stop at the backend text limits', (tester) async {
+    tester.view.physicalSize = const Size(1200, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final orderRepository = _FakeOrderRepository();
+
+    await tester.pumpWidget(_testApp(orderRepository: orderRepository));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Jeruk Yakult').first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Bayar'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Dine-In Kasir'));
+    await tester.pumpAndSettle();
+
+    final table = find.widgetWithText(TextField, 'Label meja, contoh: Meja 01');
+    final customer = find.widgetWithText(TextField, 'Nama customer (opsional)');
+    await tester.enterText(table, 'M' * 150);
+    await tester.enterText(customer, 'C' * 300);
+    await tester.pumpAndSettle();
+
+    expect(tester.widget<TextField>(table).controller!.text, 'M' * 100);
+    expect(tester.widget<TextField>(customer).controller!.text, 'C' * 255);
+  });
+
   testWidgets('open cashier failure shows the error and keeps dialog open', (
     tester,
   ) async {

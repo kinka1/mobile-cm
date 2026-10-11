@@ -69,9 +69,11 @@ void _showCashDialog(
                     TextField(
                       controller: categoryController,
                       enabled: !isSubmitting,
+                      maxLength: TextLimits.cashCategory,
                       decoration: const InputDecoration(
                         hintText: 'Kategori',
                         border: OutlineInputBorder(),
+                        counterText: '',
                       ),
                     ),
                     const SizedBox(height: 16),
@@ -80,9 +82,11 @@ void _showCashDialog(
                       enabled: !isSubmitting,
                       minLines: 1,
                       maxLines: 3,
+                      maxLength: TextLimits.notes,
                       decoration: const InputDecoration(
                         hintText: 'Catatan',
                         border: OutlineInputBorder(),
+                        counterText: '',
                       ),
                     ),
                     const SizedBox(height: 26),
