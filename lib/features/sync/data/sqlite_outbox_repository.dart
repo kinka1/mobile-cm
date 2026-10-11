@@ -9,19 +9,12 @@ import '../domain/entities/sync_result.dart';
 import '../domain/entities/sync_state.dart';
 import '../domain/entities/sync_status.dart';
 import '../domain/repositories/outbox_repository.dart';
+import '../domain/retry_backoff.dart';
 
 class SqliteOutboxRepository implements OutboxRepository {
   SqliteOutboxRepository(this._db);
 
   final LocalDatabase _db;
-
-  /// Delay before the next attempt, by attempt count after the increment.
-  static Duration backoff(int attempts) {
-    if (attempts <= 1) return const Duration(seconds: 30);
-    if (attempts == 2) return const Duration(minutes: 1);
-    if (attempts == 3) return const Duration(minutes: 2);
-    return const Duration(minutes: 5);
-  }
 
   static String _iso(DateTime time) => time.toUtc().toIso8601String();
 
@@ -278,7 +271,7 @@ class SqliteOutboxRepository implements OutboxRepository {
       {
         'state': OutboxState.pending.wire,
         'attempts': next,
-        'next_attempt_at': _iso(now.add(backoff(next))),
+        'next_attempt_at': _iso(now.add(retryBackoff(next))),
       },
       where: 'id = ?',
       whereArgs: [id],

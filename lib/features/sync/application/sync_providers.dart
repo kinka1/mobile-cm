@@ -1,0 +1,277 @@
+import 'dart:async';
+
+import 'package:calon_mantoe/core/database/database_providers.dart';
+import 'package:calon_mantoe/core/debug/app_logger.dart';
+import 'package:calon_mantoe/core/network/network_providers.dart';
+import 'package:calon_mantoe/features/auth/application/auth_providers.dart';
+import 'package:calon_mantoe/features/auth/domain/entities/auth_state.dart';
+import 'package:calon_mantoe/features/cashier/application/menu_providers.dart';
+import 'package:calon_mantoe/features/sync/application/sync_engine.dart';
+import 'package:calon_mantoe/features/sync/data/api_sync_repository.dart';
+import 'package:calon_mantoe/features/sync/data/sqlite_outbox_repository.dart';
+import 'package:calon_mantoe/features/sync/domain/entities/outbox_entry.dart';
+import 'package:calon_mantoe/features/sync/domain/entities/sync_status.dart';
+import 'package:calon_mantoe/features/sync/domain/repositories/outbox_repository.dart';
+import 'package:calon_mantoe/features/sync/domain/repositories/sync_repository.dart';
+import 'package:calon_mantoe/features/sync/domain/retry_backoff.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+final outboxRepositoryProvider = Provider<OutboxRepository>((ref) {
+  return SqliteOutboxRepository(ref.watch(localDatabaseProvider));
+});
+
+final syncRepositoryProvider = Provider<SyncRepository>((ref) {
+  return ApiSyncRepository(
+    ref.watch(apiClientProvider),
+    now: ref.watch(clockProvider),
+  );
+});
+
+final syncEngineProvider = Provider<SyncEngine>((ref) {
+  return SyncEngine(
+    outbox: ref.watch(outboxRepositoryProvider),
+    remote: ref.watch(syncRepositoryProvider),
+    now: ref.watch(clockProvider),
+  );
+});
+
+final syncControllerProvider = NotifierProvider<SyncController, SyncStatus>(
+  SyncController.new,
+);
+
+/// Result of the server check behind Cek & Sinkronkan.
+class PingOutcome {
+  const PingOutcome({required this.reachable, this.latency});
+
+  final bool reachable;
+  final Duration? latency;
+}
+
+int _storeIdOf(AsyncValue<AuthState> auth) {
+  return auth.when(
+    data: (auth) => auth.user?.currentStoreId ?? 1,
+    error: (_, _) => 1,
+    loading: () => 1,
+  );
+}
+
+/// Decides when sync rounds run, keeps at most one running at a time, and
+/// exposes the queue and network state of the active store.
+///
+/// The provider watches nothing, so this notifier lives as long as the app:
+/// a rebuild would lose track of a round that is still running.
+class SyncController extends Notifier<SyncStatus> {
+  static const _pollInterval = Duration(seconds: 30);
+  static const _slowFrom = Duration(seconds: 3);
+  static const _retention = Duration(days: 7);
+  static const _localFailure =
+      'Antrian sinkron di perangkat tidak dapat diproses.';
+
+  /// The rounds in progress, including a follow-up round; null when idle.
+  Future<void>? _rounds;
+  bool _triggeredDuringRound = false;
+  Timer? _timer;
+  int _consecutiveFailures = 0;
+
+  @override
+  SyncStatus build() {
+    ref.onDispose(_cancelTimer);
+    ref.listen(authControllerProvider.select(_storeIdOf), (previous, next) {
+      if (previous != next) unawaited(_syncIfPending());
+    });
+    unawaited(_syncIfPending());
+    return const SyncStatus();
+  }
+
+  /// Starts a sync round, or joins the one in progress. Writers call it after
+  /// they queue data. It never throws.
+  Future<void> nudge() {
+    unawaited(_loadCounts());
+    return _startOrJoinRound();
+  }
+
+  /// Cek & Sinkronkan: pings the server, refreshes the menu, then runs or
+  /// joins a round. Returns within [timeout]; a round still running then
+  /// continues in the background.
+  Future<PingOutcome> syncNow({
+    Duration timeout = const Duration(seconds: 10),
+  }) async {
+    var outcome = const PingOutcome(reachable: false);
+    try {
+      await _pingThenSync(
+        onReachable: (reached) => outcome = reached,
+      ).timeout(timeout);
+    } on TimeoutException {
+      AppLogger.info('SYNC', 'cek & sinkronkan melewati batas waktu');
+    }
+    return outcome;
+  }
+
+  Future<void> retry(int entryId) async {
+    await ref.read(outboxRepositoryProvider).retry(entryId);
+    await _loadCounts();
+    unawaited(_startOrJoinRound());
+  }
+
+  /// Ignoring an entry can release a session close that waited for it.
+  Future<void> ignore(int entryId) async {
+    await ref.read(outboxRepositoryProvider).ignore(entryId);
+    await _loadCounts();
+    unawaited(_startOrJoinRound());
+  }
+
+  /// Entries the server rejected, for the active store.
+  Future<List<OutboxEntry>> attention() {
+    return ref.read(outboxRepositoryProvider).attention(storeId: _storeId);
+  }
+
+  void onResumed() => unawaited(nudge());
+
+  int get _storeId => _storeIdOf(ref.read(authControllerProvider));
+
+  DateTime _now() => ref.read(clockProvider)();
+
+  Future<void> _syncIfPending() async {
+    final counts = await _loadCounts();
+    if (counts != null && counts.pending > 0) await _startOrJoinRound();
+  }
+
+  Future<void> _pingThenSync({
+    required void Function(PingOutcome outcome) onReachable,
+  }) async {
+    final Duration latency;
+    try {
+      latency = await ref.read(syncRepositoryProvider).ping();
+    } catch (error) {
+      AppLogger.info('SYNC', 'server tidak terjangkau: $error');
+      if (ref.mounted) state = state.copyWith(network: NetworkState.offline);
+      return;
+    }
+    onReachable(PingOutcome(reachable: true, latency: latency));
+    if (!ref.mounted) return;
+    state = state.copyWith(network: _networkFor(latency), lastLatency: latency);
+    unawaited(
+      ref.read(menuRefreshControllerProvider.notifier).refreshQuietly(),
+    );
+    await nudge();
+  }
+
+  /// Joining callers wait for the follow-up round their trigger causes.
+  Future<void> _startOrJoinRound() {
+    final running = _rounds;
+    if (running != null) {
+      _triggeredDuringRound = true;
+      return running;
+    }
+    if (!ref.mounted) return Future.value();
+    return _rounds = _runRounds();
+  }
+
+  /// Runs a round, then one follow-up round when a trigger arrived during it,
+  /// so data written mid-round does not wait for the timer.
+  Future<void> _runRounds() async {
+    try {
+      bool again;
+      do {
+        _triggeredDuringRound = false;
+        final followUpUseful = await _runRound();
+        again = followUpUseful && _triggeredDuringRound && ref.mounted;
+      } while (again);
+    } finally {
+      _rounds = null;
+    }
+  }
+
+  /// Runs one engine round and applies its outcome. Returns whether another
+  /// round right away could send something: the round did not fail and data
+  /// is still pending. After a failure the backoff timer takes over.
+  Future<bool> _runRound() async {
+    _cancelTimer();
+    state = state.copyWith(syncing: true);
+    SyncRoundResult? result;
+    try {
+      result = await ref.read(syncEngineProvider).run(storeId: _storeId);
+    } catch (error) {
+      AppLogger.error('SYNC', 'putaran sinkron gagal', error);
+    }
+    if (!ref.mounted) return false;
+
+    final failed = result == null || result.failureMessage != null;
+    _consecutiveFailures = failed ? _consecutiveFailures + 1 : 0;
+    if (result != null && !result.networkFailed) await _purgeOldSessions();
+    final counts = await _loadCounts();
+    if (!ref.mounted) return false;
+
+    state = state.copyWith(
+      syncing: false,
+      network: result == null ? null : _networkAfter(result),
+      lastLatency: result?.latency,
+      lastSyncedAt: result != null && result.sent > 0 ? _now() : null,
+      lastError: failed ? result?.failureMessage ?? _localFailure : null,
+      clearLastError: !failed,
+    );
+    final pending = counts?.pending ?? state.pending;
+    _scheduleNextRound(pending: pending, failed: failed);
+    return !failed && pending > 0;
+  }
+
+  /// A round that sent nothing, or was refused for the login, says nothing
+  /// about the network.
+  NetworkState _networkAfter(SyncRoundResult result) {
+    if (result.unauthorized) return state.network;
+    if (result.networkFailed) return NetworkState.offline;
+    final latency = result.latency;
+    return latency == null ? state.network : _networkFor(latency);
+  }
+
+  NetworkState _networkFor(Duration latency) {
+    return latency >= _slowFrom ? NetworkState.slow : NetworkState.online;
+  }
+
+  void _scheduleNextRound({required int pending, required bool failed}) {
+    _cancelTimer();
+    if (pending == 0) return;
+    final delay = failed ? retryBackoff(_consecutiveFailures) : _pollInterval;
+    _timer = Timer(delay, () => unawaited(nudge()));
+  }
+
+  void _cancelTimer() {
+    _timer?.cancel();
+    _timer = null;
+  }
+
+  /// Reads the active store's queue counts into the state. Returns null when
+  /// they could not be read.
+  Future<SyncCounts?> _loadCounts() async {
+    if (!ref.mounted) return null;
+    try {
+      final counts = await ref
+          .read(outboxRepositoryProvider)
+          .counts(storeId: _storeId);
+      if (ref.mounted) {
+        state = state.copyWith(
+          pending: counts.pending,
+          failed: counts.failed,
+          pendingByType: counts.pendingByType,
+        );
+      }
+      return counts;
+    } catch (error) {
+      AppLogger.error('SYNC', 'gagal membaca jumlah antrian', error);
+      return null;
+    }
+  }
+
+  Future<void> _purgeOldSessions() async {
+    try {
+      final purged = await ref
+          .read(outboxRepositoryProvider)
+          .purgeSynced(olderThan: _now().subtract(_retention));
+      if (purged > 0) {
+        AppLogger.info('SYNC', 'hapus $purged sesi lama yang tersinkron');
+      }
+    } catch (error) {
+      AppLogger.error('SYNC', 'gagal menghapus sesi lama', error);
+    }
+  }
+}

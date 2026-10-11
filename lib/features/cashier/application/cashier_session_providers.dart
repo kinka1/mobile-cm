@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:calon_mantoe/core/database/database_providers.dart';
 import 'package:calon_mantoe/core/debug/app_logger.dart';
 import 'package:calon_mantoe/core/network/api_exception.dart';
@@ -9,6 +11,7 @@ import 'package:calon_mantoe/features/cashier/domain/entities/cashier_session_pr
 import 'package:calon_mantoe/features/cashier/domain/entities/cashier_session_summary.dart';
 import 'package:calon_mantoe/features/cashier/domain/entities/pos_order.dart';
 import 'package:calon_mantoe/features/cashier/domain/repositories/cashier_session_repository.dart';
+import 'package:calon_mantoe/features/sync/application/sync_providers.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 final cashierSessionRepositoryProvider = Provider<CashierSessionRepository>((
@@ -144,13 +147,14 @@ class CurrentCashierSessionController extends AsyncNotifier<CashierSession?> {
             openingCash: openingCash,
             openingNotes: openingNotes,
             employeeName: user.name,
-            storeName: await _storeName(storeId),
+            storeName: _loadedStoreName(storeId),
           );
       state = AsyncData(session);
       AppLogger.info(
         'SESSION',
         'open cashier success sessionId=${session.id} status=${session.status}',
       );
+      unawaited(ref.read(syncControllerProvider.notifier).nudge());
     } catch (error) {
       AppLogger.error('SESSION', 'open cashier failed', error);
       rethrow;
@@ -188,6 +192,7 @@ class CurrentCashierSessionController extends AsyncNotifier<CashierSession?> {
         'SESSION',
         'close cashier success sessionId=${closedSession.id} status=${closedSession.status}',
       );
+      unawaited(ref.read(syncControllerProvider.notifier).nudge());
     } catch (error) {
       AppLogger.error('SESSION', 'close cashier failed', error);
       rethrow;
@@ -215,16 +220,15 @@ class CurrentCashierSessionController extends AsyncNotifier<CashierSession?> {
         );
     ref.invalidate(cashierSessionSummaryProvider(session.id));
     ref.invalidate(cashMovementsProvider(session.id));
+    unawaited(ref.read(syncControllerProvider.notifier).nudge());
   }
 
-  Future<String?> _storeName(int storeId) async {
-    try {
-      final stores = await ref.read(accessibleStoresProvider.future);
-      for (final store in stores) {
-        if (store.id == storeId) return store.name;
-      }
-    } catch (_) {
-      // The store name is optional; offline it may be unavailable.
+  /// The store name only when the store list is already loaded: Buka Kasir
+  /// never waits for the network. The name is optional.
+  String? _loadedStoreName(int storeId) {
+    final stores = ref.read(accessibleStoresProvider).value ?? const [];
+    for (final store in stores) {
+      if (store.id == storeId) return store.name;
     }
     return null;
   }

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -49,6 +50,9 @@ import 'package:calon_mantoe/features/stock/application/stock_providers.dart';
 import 'package:calon_mantoe/features/stock/domain/entities/stock_item.dart';
 import 'package:calon_mantoe/features/stock/domain/entities/stock_transaction.dart';
 import 'package:calon_mantoe/features/stock/domain/repositories/stock_repository.dart';
+import 'package:calon_mantoe/features/sync/application/sync_providers.dart';
+import 'package:calon_mantoe/features/sync/domain/entities/outbox_entry.dart';
+import 'package:calon_mantoe/features/sync/domain/entities/sync_status.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
@@ -1242,6 +1246,7 @@ void main() {
         ),
         cartRepositoryProvider.overrideWith((ref) => _FakeCartRepository()),
         orderRepositoryProvider.overrideWith((ref) => orderRepository),
+        syncControllerProvider.overrideWith(_FakeSyncController.new),
       ],
     );
     addTearDown(container.dispose);
@@ -1261,6 +1266,96 @@ void main() {
     expect(cart.selectedCartId, isNull);
     expect(cart.items, isEmpty);
     expect(cart.isCheckingOut, isFalse);
+  });
+
+  test('checkout and cashier session writes nudge the sync', () async {
+    final syncController = _FakeSyncController();
+    final container = ProviderContainer(
+      overrides: [
+        authControllerProvider.overrideWith(
+          () => _FakeAuthController(authenticated: true),
+        ),
+        authRepositoryProvider.overrideWith((ref) => _FakeAuthRepository()),
+        cashierSessionRepositoryProvider.overrideWith(
+          (ref) => _FakeCashierSessionRepository(hasOpenSession: false),
+        ),
+        cartRepositoryProvider.overrideWith((ref) => _FakeCartRepository()),
+        orderRepositoryProvider.overrideWith((ref) => _FakeOrderRepository()),
+        syncControllerProvider.overrideWith(() => syncController),
+      ],
+    );
+    addTearDown(container.dispose);
+    await container.read(authControllerProvider.future);
+    await container.read(currentCashierSessionProvider.future);
+    final session = container.read(currentCashierSessionProvider.notifier);
+    final cart = container.read(cartControllerProvider.notifier);
+
+    await session.openSession(openingCash: 500000);
+    expect(syncController.nudgeCount, 1);
+
+    await session.addCashMovement(type: 'cash_in', amount: 50000);
+    expect(syncController.nudgeCount, 2);
+
+    await cart.addProduct(_fakeProducts.first);
+    await cart.checkout(paymentMethod: 'qris', amountPaid: 0);
+    expect(syncController.nudgeCount, 3);
+
+    await session.closeSession(closingCash: 550000);
+    expect(syncController.nudgeCount, 4);
+  });
+
+  test('opening the cashier never waits for the store list', () async {
+    final repository = _FakeCashierSessionRepository(hasOpenSession: false);
+    final container = ProviderContainer(
+      overrides: [
+        authControllerProvider.overrideWith(
+          () => _FakeAuthController(authenticated: true),
+        ),
+        accessibleStoresProvider.overrideWith(
+          (ref) => Completer<List<AuthStore>>().future,
+        ),
+        cashierSessionRepositoryProvider.overrideWith((ref) => repository),
+        syncControllerProvider.overrideWith(_FakeSyncController.new),
+      ],
+    );
+    addTearDown(container.dispose);
+    await container.read(authControllerProvider.future);
+    await container.read(currentCashierSessionProvider.future);
+
+    var opened = false;
+    unawaited(
+      container
+          .read(currentCashierSessionProvider.notifier)
+          .openSession(openingCash: 500000)
+          .then((_) => opened = true),
+    );
+    await pumpEventQueue();
+
+    expect(opened, isTrue);
+    expect(repository.lastOpenStoreName, isNull);
+  });
+
+  test('opening the cashier names the store when the list is loaded', () async {
+    final repository = _FakeCashierSessionRepository(hasOpenSession: false);
+    final container = ProviderContainer(
+      overrides: [
+        authControllerProvider.overrideWith(
+          () => _FakeAuthController(authenticated: true),
+        ),
+        authRepositoryProvider.overrideWith((ref) => _FakeAuthRepository()),
+        cashierSessionRepositoryProvider.overrideWith((ref) => repository),
+        syncControllerProvider.overrideWith(_FakeSyncController.new),
+      ],
+    );
+    addTearDown(container.dispose);
+    await container.read(authControllerProvider.future);
+    await container.read(accessibleStoresProvider.future);
+
+    await container
+        .read(currentCashierSessionProvider.notifier)
+        .openSession(openingCash: 500000);
+
+    expect(repository.lastOpenStoreName, 'Calon Mantu Main Store');
   });
 
   test('saved cart order follows the most recent update', () async {
@@ -1450,6 +1545,7 @@ Widget _testApp({
   MenuProductRepository? menuProductRepository,
   StockRepository? stockRepository,
   PrinterController? printerController,
+  _FakeSyncController? syncController,
 }) {
   return ProviderScope(
     overrides: [
@@ -1486,6 +1582,9 @@ Widget _testApp({
       printerControllerProvider.overrideWith(
         () => printerController ?? _FakePrinterController(),
       ),
+      syncControllerProvider.overrideWith(
+        () => syncController ?? _FakeSyncController(),
+      ),
     ],
     child: const CalonMantoeApp(),
   );
@@ -1503,6 +1602,7 @@ class _FakeCashierSessionRepository implements CashierSessionRepository {
   final ApiException? openSessionError;
   final List<CashierSession> pastSessions;
   final List<CashMovement>? cashMovements;
+  String? lastOpenStoreName;
   String? lastCashMovementType;
   double? lastCashMovementAmount;
   String? lastCashMovementCategory;
@@ -1648,6 +1748,7 @@ class _FakeCashierSessionRepository implements CashierSessionRepository {
   }) async {
     final error = openSessionError;
     if (error != null) throw error;
+    lastOpenStoreName = storeName;
     return CashierSession(
       id: 8,
       storeId: storeId,
@@ -2116,6 +2217,55 @@ class _FakeOrderRepository implements OrderRepository {
   Future<PosOrder> getOrderDetail({required int orderId}) async {
     return _fakeOrders.firstWhere((order) => order.id == orderId);
   }
+}
+
+/// Fixed sync status; records what the UI and the writers ask of the sync.
+class _FakeSyncController extends SyncController {
+  _FakeSyncController({
+    this.status = const SyncStatus(network: NetworkState.online),
+    this.pingOutcome = const PingOutcome(
+      reachable: true,
+      latency: Duration(milliseconds: 420),
+    ),
+    this.attentionEntries = const [],
+  });
+
+  final SyncStatus status;
+  final PingOutcome pingOutcome;
+  final List<OutboxEntry> attentionEntries;
+  int nudgeCount = 0;
+  final syncNowTimeouts = <Duration>[];
+  final retriedIds = <int>[];
+  final ignoredIds = <int>[];
+
+  @override
+  SyncStatus build() => status;
+
+  @override
+  Future<void> nudge() async {
+    nudgeCount++;
+  }
+
+  @override
+  Future<PingOutcome> syncNow({
+    Duration timeout = const Duration(seconds: 10),
+  }) async {
+    syncNowTimeouts.add(timeout);
+    return pingOutcome;
+  }
+
+  @override
+  Future<void> retry(int entryId) async {
+    retriedIds.add(entryId);
+  }
+
+  @override
+  Future<void> ignore(int entryId) async {
+    ignoredIds.add(entryId);
+  }
+
+  @override
+  Future<List<OutboxEntry>> attention() async => attentionEntries;
 }
 
 class _FakeMenuCacheRefresher implements MenuCacheRefresher {

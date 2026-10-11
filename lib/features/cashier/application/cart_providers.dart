@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:calon_mantoe/core/debug/app_logger.dart';
 import 'package:calon_mantoe/core/database/database_providers.dart';
 import 'package:calon_mantoe/core/network/api_exception.dart';
@@ -14,6 +16,7 @@ import 'package:calon_mantoe/features/cashier/domain/entities/pos_modifier.dart'
 import 'package:calon_mantoe/features/cashier/domain/entities/product.dart';
 import 'package:calon_mantoe/features/cashier/domain/repositories/cart_repository.dart';
 import 'package:calon_mantoe/features/cashier/domain/repositories/order_repository.dart';
+import 'package:calon_mantoe/features/sync/application/sync_providers.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 final orderRepositoryProvider = Provider<OrderRepository>((ref) {
@@ -439,6 +442,7 @@ class CartController extends Notifier<CartState> {
     ref.invalidate(cashierSessionSummaryProvider(sessionId));
     ref.invalidate(cashierSessionOrdersProvider(sessionId));
     ref.invalidate(cashierSessionPrintSummaryProvider(sessionId));
+    unawaited(ref.read(syncControllerProvider.notifier).nudge());
     return order;
   }
 
