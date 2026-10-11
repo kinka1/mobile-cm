@@ -48,6 +48,7 @@ These must keep holding after any change. Most are enforced by the backend too; 
    - Closing the cashier first tries to sync for 10 s, then warns with "{n} data belum terkirim. Data akan dikirim otomatis saat jaringan tersedia." and closes locally.
    - Logout and store switch are refused while data is queued (`pendingSyncBlocker`), with "Masih ada {n} data belum terkirim. Sinkronkan dulu.".
    - Store switch needs the network (it calls the backend), with "Ganti toko butuh koneksi internet.".
+   - Ignoring a rejected `session_open` also ignores that session's queued data. The session then takes no new orders or cash movements ("Sesi kasir ini tidak disinkronkan. Tutup kasir lalu buka kasir baru."), and closing it stays local: no `session_close` is queued.
 4. **Payment methods:** `cash`, `transfer` and `qris`. Transfer and QRIS are only *recorded*: the cashier confirms the payment outside the app. There is no gateway, no webhook and no QR generation. `amount_paid` is sent only for cash, must be ≥ the total, and change = paid − total.
 5. **Checkout flow** (`CartController.checkout`):
    - Validate, then save the order, its items and an outbox entry locally in one transaction (`LocalOrderRepository.placeOrder`).

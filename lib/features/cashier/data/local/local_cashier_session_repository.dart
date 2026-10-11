@@ -11,11 +11,28 @@ import 'package:calon_mantoe/features/cashier/domain/entities/session_summary_ca
 import 'package:calon_mantoe/features/cashier/domain/repositories/cashier_session_repository.dart';
 import 'package:calon_mantoe/features/sync/data/outbox_writer.dart';
 import 'package:calon_mantoe/features/sync/domain/entities/outbox_entry.dart';
+import 'package:calon_mantoe/features/sync/domain/entities/sync_state.dart';
 import 'package:sqflite/sqflite.dart';
+
+/// Whether the cashier chose to ignore the session's rejected open. The
+/// server never accepted such a session, so nothing new may queue for it.
+bool isIgnoredSession(Map<String, Object?> sessionRow) =>
+    sessionRow['sync_state'] == SyncState.ignored.name;
+
+/// Refuses a new order or cash movement for an ignored session (see
+/// [isIgnoredSession]).
+void requireSyncableSession(Map<String, Object?> sessionRow) {
+  if (isIgnoredSession(sessionRow)) {
+    throw const ApiException(
+      'Sesi kasir ini tidak disinkronkan. Tutup kasir lalu buka kasir baru.',
+    );
+  }
+}
 
 /// Cashier sessions and cash movements stored in the local database.
 ///
-/// Every write also queues an outbox entry in the same transaction.
+/// Every write also queues an outbox entry in the same transaction, except
+/// closing an ignored session (see [isIgnoredSession]).
 class LocalCashierSessionRepository implements CashierSessionRepository {
   LocalCashierSessionRepository(this._db, this._now);
 
@@ -206,6 +223,7 @@ class LocalCashierSessionRepository implements CashierSessionRepository {
       if (row['status'] != 'open') {
         throw const ApiException('Sesi kasir sudah ditutup.');
       }
+      requireSyncableSession(row);
 
       final localId = newUuidV4();
       await txn.insert('cash_movements', {
@@ -259,6 +277,7 @@ class LocalCashierSessionRepository implements CashierSessionRepository {
         movements: await _loadMovements(txn, sessionId),
       );
       final expected = summary.expectedCash.round();
+      final ignored = isIgnoredSession(row);
       await txn.update(
         'cashier_sessions',
         {
@@ -268,11 +287,13 @@ class LocalCashierSessionRepository implements CashierSessionRepository {
           'cash_difference': closing - expected,
           'closed_at': closedAt,
           'status': 'closed',
-          'sync_state': 'pending',
+          if (!ignored) 'sync_state': SyncState.pending.name,
         },
         where: 'id = ?',
         whereArgs: [sessionId],
       );
+      // The server never accepted an ignored session: closing it stays local.
+      if (ignored) return _requireSession(txn, sessionId);
       await OutboxWriter.enqueue(
         txn,
         type: SyncEntryType.sessionClose,

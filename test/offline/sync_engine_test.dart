@@ -1,10 +1,15 @@
 import 'package:calon_mantoe/core/database/local_database.dart';
 import 'package:calon_mantoe/core/network/api_exception.dart';
+import 'package:calon_mantoe/features/cashier/data/local/local_cashier_session_repository.dart';
+import 'package:calon_mantoe/features/cashier/data/local/local_order_repository.dart';
+import 'package:calon_mantoe/features/cashier/domain/entities/cart_item.dart';
+import 'package:calon_mantoe/features/cashier/domain/entities/place_order_request.dart';
 import 'package:calon_mantoe/features/sync/application/sync_engine.dart';
 import 'package:calon_mantoe/features/sync/data/outbox_writer.dart';
 import 'package:calon_mantoe/features/sync/data/sqlite_outbox_repository.dart';
 import 'package:calon_mantoe/features/sync/domain/entities/outbox_entry.dart';
 import 'package:calon_mantoe/features/sync/domain/entities/sync_result.dart';
+import 'package:calon_mantoe/features/sync/domain/entities/sync_state.dart';
 import 'package:calon_mantoe/features/sync/domain/repositories/sync_repository.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -246,6 +251,88 @@ void main() {
       expect((await outbox.counts(storeId: 1)).pending, 1);
     },
   );
+
+  test('an ignored session open takes no new synced writes', () async {
+    final sessions = LocalCashierSessionRepository(local, now);
+    final orders = LocalOrderRepository(local, now);
+    PlaceOrderRequest orderOn(int sessionId) => PlaceOrderRequest(
+      storeId: 1,
+      employeeId: 3,
+      sessionId: sessionId,
+      orderType: 'takeaway',
+      paymentMethod: 'cash',
+      discount: 0,
+      amountPaid: 10000,
+      items: [CartItem.custom(name: 'Teh', unitPrice: 10000, quantity: 1)],
+    );
+    const refusal =
+        'Sesi kasir ini tidak disinkronkan. Tutup kasir lalu buka kasir baru.';
+    Matcher refused() => throwsA(
+      isA<ApiException>().having((e) => e.message, 'message', refusal),
+    );
+
+    // 1. The server rejects session X's open and the cashier ignores it.
+    final x = await sessions.openSession(
+      storeId: 1,
+      employeeId: 3,
+      openingCash: 100000,
+    );
+    final rejectAll = _FakeSyncRepository(
+      (entries) => [
+        for (final e in entries)
+          SyncResult(
+            localId: e.entityLocalId,
+            status: SyncResultStatus.rejected,
+            code: 'session_conflict',
+            message: 'Masih ada sesi kasir lain yang terbuka.',
+          ),
+      ],
+    );
+    await engineFor(rejectAll).run(storeId: 1);
+    final rejected = await outbox.attention(storeId: 1);
+    expect(rejected.single.type, SyncEntryType.sessionOpen);
+    await outbox.ignore(rejected.single.id);
+
+    // 2. Session X takes no new orders or cash movements.
+    await expectLater(orders.placeOrder(orderOn(x.id)), refused());
+    await expectLater(
+      sessions.addCashMovement(sessionId: x.id, type: 'cash_in', amount: 5000),
+      refused(),
+    );
+
+    // 3. Closing X keeps the recap locally and queues nothing.
+    final closed = await sessions.closeSession(
+      sessionId: x.id,
+      closingCash: 100000,
+    );
+    expect(closed.status, 'closed');
+    expect(closed.syncState, SyncState.ignored);
+    expect(await rows(), isEmpty);
+    final db = await local.database;
+    final xRow = (await db.query(
+      'cashier_sessions',
+      where: 'id = ?',
+      whereArgs: [x.id],
+    )).single;
+    expect(xRow['expected_cash'], 100000);
+    expect(xRow['cash_difference'], 0);
+    expect(xRow['closed_at'], clock.toIso8601String());
+
+    // 4. A new session Y opens and its order syncs.
+    final y = await sessions.openSession(
+      storeId: 1,
+      employeeId: 3,
+      openingCash: 50000,
+    );
+    await orders.placeOrder(orderOn(y.id));
+    final remote = _FakeSyncRepository((entries) => entries.map(_ok).toList());
+
+    final result = await engineFor(remote).run(storeId: 1);
+
+    expect(remote.calls.single, hasLength(2));
+    expect(result.ok, 2);
+    expect(await rows(), isEmpty);
+  });
 
   test('engine resets entries left in flight by a crash', () async {
     await enqueue('a');

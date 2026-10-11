@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:calon_mantoe/core/database/local_database.dart';
 import 'package:calon_mantoe/core/ids/uuid.dart';
 import 'package:calon_mantoe/core/network/api_exception.dart';
+import 'package:calon_mantoe/features/cashier/data/local/local_cashier_session_repository.dart';
 import 'package:calon_mantoe/features/cashier/data/local/local_mappers.dart';
 import 'package:calon_mantoe/features/cashier/domain/entities/cart_item.dart';
 import 'package:calon_mantoe/features/cashier/domain/entities/order_totals.dart';
@@ -166,6 +167,7 @@ class LocalOrderRepository implements OrderRepository {
     if (rows.isEmpty) {
       throw const ApiException('Buka kasir terlebih dahulu di Rekap Kas.');
     }
+    requireSyncableSession(rows.first);
     return rows.first;
   }
 

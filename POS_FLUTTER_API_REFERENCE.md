@@ -1643,7 +1643,7 @@ Server membalas HTTP 200 dengan `data.results[]` berurutan: `local_id`, `status`
 | `status` | Penanganan di aplikasi |
 |---|---|
 | `ok` | Entri ditandai tersinkron dan `server_id` disimpan. Untuk order, nomor struk sementara `T…` diganti `order_number` dari server. `duplicate: true` berarti sudah pernah diterima; diperlakukan sama seperti `ok` |
-| `rejected` | Ditolak karena alasan bisnis. Entri menjadi "Perlu perhatian" dan tidak dikirim ulang otomatis. Kasir bisa "Coba Lagi" atau "Abaikan" di panel sinkron |
+| `rejected` | Ditolak karena alasan bisnis. Entri menjadi "Perlu perhatian" dan tidak dikirim ulang otomatis. Kasir bisa "Coba Lagi" atau "Abaikan" di panel sinkron. "Abaikan" pada `session_open` ikut mengabaikan data sesi itu; sesi tersebut tidak menerima order atau uang masuk/keluar baru, dan penutupannya hanya disimpan di perangkat (tanpa `session_close`) |
 | `retry` | Belum bisa diproses (misalnya `session_unknown`, `in_progress`, `server_error`). Entri tetap antri dan dikirim ulang dengan jeda 30 detik, 1 menit, 2 menit, lalu 5 menit |
 
 Respons non-200 menghentikan putaran sinkron, dan entri di batch itu tetap antri:
