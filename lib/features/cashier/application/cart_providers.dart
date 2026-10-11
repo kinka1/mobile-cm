@@ -1,10 +1,9 @@
 import 'package:calon_mantoe/core/debug/app_logger.dart';
 import 'package:calon_mantoe/core/database/database_providers.dart';
 import 'package:calon_mantoe/core/network/api_exception.dart';
-import 'package:calon_mantoe/core/network/network_providers.dart';
 import 'package:calon_mantoe/features/auth/application/auth_providers.dart';
-import 'package:calon_mantoe/features/cashier/data/repositories/api_cart_repository.dart';
 import 'package:calon_mantoe/features/cashier/application/cashier_session_providers.dart';
+import 'package:calon_mantoe/features/cashier/data/local/local_cart_repository.dart';
 import 'package:calon_mantoe/features/cashier/data/local/local_order_repository.dart';
 import 'package:calon_mantoe/features/cashier/domain/entities/cart_item.dart';
 import 'package:calon_mantoe/features/cashier/domain/entities/cart_state.dart';
@@ -25,7 +24,10 @@ final orderRepositoryProvider = Provider<OrderRepository>((ref) {
 });
 
 final cartRepositoryProvider = Provider<CartRepository>((ref) {
-  return ApiCartRepository(ref.watch(apiClientProvider));
+  return LocalCartRepository(
+    ref.watch(localDatabaseProvider),
+    ref.watch(clockProvider),
+  );
 });
 
 final cartControllerProvider = NotifierProvider<CartController, CartState>(

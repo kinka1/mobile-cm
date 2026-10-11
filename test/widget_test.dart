@@ -22,7 +22,6 @@ import 'package:calon_mantoe/features/cashier/application/menu_cache_refresher.d
 import 'package:calon_mantoe/features/cashier/application/menu_providers.dart';
 import 'package:calon_mantoe/features/cashier/application/printer_providers.dart';
 import 'package:calon_mantoe/features/cashier/data/models/pos_menu_product_model.dart';
-import 'package:calon_mantoe/features/cashier/data/repositories/api_cart_repository.dart';
 import 'package:calon_mantoe/features/cashier/data/repositories/api_menu_repository.dart';
 import 'package:calon_mantoe/features/cashier/data/models/pos_cart_model.dart';
 import 'package:calon_mantoe/features/cashier/data/models/pos_order_model.dart';
@@ -57,97 +56,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  test('cart item update sends null notes when empty', () async {
-    dotenv.loadFromString(envString: 'API_BASE_URL=https://api.test');
-    final dio = Dio(BaseOptions(baseUrl: 'https://api.test'));
-    Map<String, dynamic>? patchBody;
-    dio.interceptors.add(
-      InterceptorsWrapper(
-        onRequest: (options, handler) {
-          if (options.method == 'PATCH' &&
-              options.path == '/pos/carts/12/items/34') {
-            patchBody = Map<String, dynamic>.from(options.data as Map);
-            handler.resolve(
-              Response<Map<String, dynamic>>(
-                requestOptions: options,
-                statusCode: 200,
-                data: _cartApiResponse(notes: null),
-              ),
-            );
-            return;
-          }
-          if (options.method == 'GET' && options.path == '/pos/carts/12') {
-            handler.resolve(
-              Response<Map<String, dynamic>>(
-                requestOptions: options,
-                statusCode: 200,
-                data: _cartApiResponse(notes: null),
-              ),
-            );
-            return;
-          }
-          handler.reject(DioException(requestOptions: options));
-        },
-      ),
-    );
-
-    final repository = ApiCartRepository(ApiClient(dio: dio));
-    await repository.updateItem(
-      cartId: 12,
-      itemId: 34,
-      quantity: 2,
-      notes: '   ',
-    );
-
-    expect(patchBody, {'quantity': 2, 'notes': null});
-    expect(patchBody?['quantity'], isA<int>());
-  });
-
-  test('cart sync sends final items with put request', () async {
-    dotenv.loadFromString(envString: 'API_BASE_URL=https://api.test');
-    final dio = Dio(BaseOptions(baseUrl: 'https://api.test'));
-    Map<String, dynamic>? putBody;
-    dio.interceptors.add(
-      InterceptorsWrapper(
-        onRequest: (options, handler) {
-          if (options.method == 'PUT' &&
-              options.path == '/pos/carts/12/items') {
-            putBody = Map<String, dynamic>.from(options.data as Map);
-            handler.resolve(
-              Response<Map<String, dynamic>>(
-                requestOptions: options,
-                statusCode: 200,
-                data: _cartApiResponse(notes: null),
-              ),
-            );
-            return;
-          }
-          handler.reject(DioException(requestOptions: options));
-        },
-      ),
-    );
-
-    final repository = ApiCartRepository(ApiClient(dio: dio));
-    await repository.syncItems(
-      cartId: 12,
-      items: [
-        CartItem(product: _fakeProducts.first, quantity: 2, notes: '   '),
-      ],
-    );
-
-    expect(putBody, {
-      'items': [
-        {
-          'type': 'menu',
-          'product_id': 1,
-          'quantity': 2,
-          'notes': null,
-          'modifiers': [],
-        },
-      ],
-    });
-  });
-
   test('menu response maps product modifiers', () {
     final product = PosMenuProductModel.fromJson({
       'id': 50,
@@ -175,111 +83,6 @@ void main() {
     );
 
     expect(item.subtotal, 28000);
-  });
-
-  test('cart sync sends item modifiers', () async {
-    dotenv.loadFromString(envString: 'API_BASE_URL=https://api.test');
-    final dio = Dio(BaseOptions(baseUrl: 'https://api.test'));
-    Map<String, dynamic>? putBody;
-    dio.interceptors.add(
-      InterceptorsWrapper(
-        onRequest: (options, handler) {
-          if (options.method == 'PUT' &&
-              options.path == '/pos/carts/12/items') {
-            putBody = Map<String, dynamic>.from(options.data as Map);
-            handler.resolve(
-              Response<Map<String, dynamic>>(
-                requestOptions: options,
-                statusCode: 200,
-                data: _cartApiResponse(notes: null),
-              ),
-            );
-            return;
-          }
-          handler.reject(DioException(requestOptions: options));
-        },
-      ),
-    );
-
-    final repository = ApiCartRepository(ApiClient(dio: dio));
-    await repository.syncItems(
-      cartId: 12,
-      items: [
-        CartItem(
-          product: _fakeProducts.first,
-          quantity: 2,
-          modifiers: const [
-            PosModifier(id: 1, name: 'Upsize', priceDelta: 3000),
-          ],
-        ),
-      ],
-    );
-
-    expect(putBody, {
-      'items': [
-        {
-          'type': 'menu',
-          'product_id': 1,
-          'quantity': 2,
-          'notes': null,
-          'modifiers': [
-            {'modifier_id': 1, 'quantity': 1},
-          ],
-        },
-      ],
-    });
-  });
-
-  test('cart sync sends custom items without product or modifiers', () async {
-    dotenv.loadFromString(envString: 'API_BASE_URL=https://api.test');
-    final dio = Dio(BaseOptions(baseUrl: 'https://api.test'));
-    Map<String, dynamic>? putBody;
-    dio.interceptors.add(
-      InterceptorsWrapper(
-        onRequest: (options, handler) {
-          if (options.method == 'PUT' &&
-              options.path == '/pos/carts/12/items') {
-            putBody = Map<String, dynamic>.from(options.data as Map);
-            handler.resolve(
-              Response<Map<String, dynamic>>(
-                requestOptions: options,
-                statusCode: 200,
-                data: _customCartApiResponse(),
-              ),
-            );
-            return;
-          }
-          handler.reject(DioException(requestOptions: options));
-        },
-      ),
-    );
-
-    final repository = ApiCartRepository(ApiClient(dio: dio));
-    final cart = await repository.syncItems(
-      cartId: 12,
-      items: [
-        CartItem.custom(
-          name: 'Menu custom',
-          unitPrice: 25000,
-          quantity: 1,
-          notes: 'Pesanan manual kasir',
-        ),
-      ],
-    );
-
-    expect(putBody, {
-      'items': [
-        {
-          'type': 'custom',
-          'custom_name': 'Menu custom',
-          'unit_price': 25000,
-          'quantity': 1,
-          'notes': 'Pesanan manual kasir',
-        },
-      ],
-    });
-    expect(cart.items.single.isCustom, true);
-    expect(cart.items.single.displayName, 'Menu custom');
   });
 
   test('menu product create sends menu defaults and generated sku', () async {
@@ -2115,15 +1918,12 @@ class _FakeCartRepository implements CartRepository {
   ApiException? getCartsError;
 
   @override
-  Future<List<PosCart>> getCarts({
-    required int storeId,
-    String status = 'active',
-  }) async {
+  Future<List<PosCart>> getCarts({required int storeId}) async {
     getCartsCallCount++;
     final error = getCartsError;
     if (error != null) throw error;
     return _carts
-        .where((cart) => cart.storeId == storeId && cart.status == status)
+        .where((cart) => cart.storeId == storeId)
         .toList(growable: false);
   }
 
@@ -2165,76 +1965,9 @@ class _FakeCartRepository implements CartRepository {
   }
 
   @override
-  Future<List<CartItem>> addItem({
-    required int cartId,
-    required int productId,
-    required int quantity,
-    String? notes,
-  }) async {
-    final cart = await getCart(cartId: cartId);
-    final items = [...cart.items];
-    final product = _fakeProducts.firstWhere(
-      (product) => product.id == productId,
-    );
-    final index = items.indexWhere((item) => item.product.id == productId);
-    if (index == -1) {
-      items.add(
-        CartItem(
-          id: _nextId++,
-          product: product,
-          quantity: quantity,
-          notes: notes,
-        ),
-      );
-    } else {
-      final item = items[index];
-      items[index] = item.copyWith(
-        quantity: item.quantity + quantity,
-        notes: notes,
-        clearNotes: notes == null || notes.isEmpty,
-      );
-    }
-    _replaceCart(cart.copyWith(items: items));
-    return items;
-  }
-
-  @override
-  Future<List<CartItem>> updateItem({
-    required int cartId,
-    required int itemId,
-    required int quantity,
-    String? notes,
-  }) async {
-    final cart = await getCart(cartId: cartId);
-    final items = [...cart.items];
-    final index = items.indexWhere((item) => item.id == itemId);
-    if (index != -1) {
-      items[index] = items[index].copyWith(
-        quantity: quantity,
-        notes: notes,
-        clearNotes: notes == null || notes.isEmpty,
-      );
-    }
-    _replaceCart(cart.copyWith(items: items));
-    return items;
-  }
-
-  @override
-  Future<List<CartItem>> deleteItem({
-    required int cartId,
-    required int itemId,
-  }) async {
-    final cart = await getCart(cartId: cartId);
-    final items = cart.items.where((item) => item.id != itemId).toList();
-    _replaceCart(cart.copyWith(items: items));
-    return items;
-  }
-
-  @override
-  Future<List<CartItem>> clearCartItems({required int cartId}) async {
+  Future<void> clearCartItems({required int cartId}) async {
     final cart = await getCart(cartId: cartId);
     _replaceCart(cart.copyWith(items: const []));
-    return const [];
   }
 
   @override
@@ -2605,67 +2338,6 @@ const _fakeProducts = [
     priceAmount: 10000,
   ),
 ];
-
-Map<String, dynamic> _cartApiResponse({String? notes}) {
-  return {
-    'status': 'sukses',
-    'message': 'updated',
-    'data': {
-      'id': 12,
-      'user_id': 5,
-      'store_id': 3,
-      'name': 'Meja 01',
-      'status': 'active',
-      'items': [
-        {
-          'id': 34,
-          'product_id': 9,
-          'quantity': 2,
-          'unit_price': 18000,
-          'subtotal': 36000,
-          'notes': notes,
-          'product': {
-            'id': 9,
-            'store_id': 3,
-            'product_name': 'French Fries',
-            'selling_price': '18000.00',
-          },
-        },
-      ],
-    },
-  };
-}
-
-Map<String, dynamic> _customCartApiResponse() {
-  return {
-    'status': 'sukses',
-    'message': 'updated',
-    'data': {
-      'id': 12,
-      'user_id': 5,
-      'store_id': 3,
-      'name': 'Meja 01',
-      'status': 'active',
-      'items': [
-        {
-          'type': 'custom',
-          'id': 101,
-          'product_id': null,
-          'product_name': 'Menu custom',
-          'custom_name': 'Menu custom',
-          'quantity': 1,
-          'unit_price': 25000,
-          'notes': 'Pesanan manual kasir',
-          'modifiers': [],
-          'subtotal': 25000,
-          'product': null,
-        },
-      ],
-      'subtotal': 25000,
-      'total_items': 1,
-    },
-  };
-}
 
 const _fakeOrders = [
   PosOrder(
