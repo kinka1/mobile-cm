@@ -1519,6 +1519,8 @@ Kolom terakhir menunjukkan pemakaian oleh aplikasi sejak mode offline. Endpoint 
 | Set current store | `POST` | `/api/me/current-store` | Dipakai |
 | Logout | `POST` | `/api/auth/logout` | Dipakai |
 | Menu | `GET` | `/api/pos/menu` | Dipakai |
+| Saved carts list | `GET` | `/api/pos/carts` | Dipakai hanya saat persiapan awal toko (mengimpor keranjang yang sudah ada di server) |
+| Saved carts create, update, items, checkout | `POST` / `PUT` / `PATCH` / `DELETE` | `/api/pos/carts...` | Tidak dipakai (keranjang dan checkout lokal; diganti `order`) |
 | Open cashier | `POST` | `/api/pos/cashier-sessions/open` | Tidak dipakai (diganti `session_open` di `/api/pos/sync`) |
 | Current cashier | `GET` | `/api/pos/cashier-sessions/current` | Dipakai saat persiapan awal toko |
 | List cashier sessions | `GET` | `/api/pos/cashier-sessions` | Tidak dipakai (rekap dari data lokal) |
@@ -1531,7 +1533,7 @@ Kolom terakhir menunjukkan pemakaian oleh aplikasi sejak mode offline. Endpoint 
 | Create cash order | `POST` | `/api/pos/cashier-orders` | Tidak dipakai (diganti `order`) |
 | List orders | `GET` | `/api/pos/orders` | Tidak dipakai (riwayat dari data lokal) |
 | Order detail | `GET` | `/api/pos/orders/{order}` | Tidak dipakai |
-| Update order status | `PATCH` | `/api/pos/orders/{order}/status` | Dipakai |
+| Update order status | `PATCH` | `/api/pos/orders/{order}/status` | Tidak dipakai |
 
 ## 14. Implementation Notes For Flutter Repository Layer
 
@@ -1607,7 +1609,7 @@ Dokumen ini sengaja tidak mendokumentasikan endpoint order QR meja, QRIS, Midtra
 
 Aplikasi bekerja offline-first: sesi kasir, order, uang masuk/keluar, dan penutupan kasir disimpan di SQLite perangkat lalu masuk antrian (outbox). Antrian dikirim ke backend lewat satu endpoint. Kontrak lengkap (payload per jenis, kode hasil) ada di `docs/superpowers/specs/2026-10-11-offline-mode-backend-guide.md` bagian 4; ringkasan di bawah.
 
-Endpoint lama untuk checkout, keranjang tersimpan, sesi kasir, dan uang masuk/keluar tidak lagi dipakai aplikasi (lihat bagian 13). Keranjang meja hanya ada di perangkat. Kunci idempotensi checkout lama diganti `local_id` setiap entri.
+Endpoint tulis lama untuk checkout, keranjang tersimpan, sesi kasir, dan uang masuk/keluar tidak lagi dipakai aplikasi. Hanya `GET /api/pos/cashier-sessions/current` dan `GET /api/pos/carts` yang masih dibaca, sekali saat persiapan awal toko (lihat bagian 13). Keranjang meja hanya ada di perangkat. Kunci idempotensi checkout lama diganti `local_id` setiap entri.
 
 ### 16.1 Request
 
@@ -1641,7 +1643,7 @@ Server membalas HTTP 200 dengan `data.results[]` berurutan: `local_id`, `status`
 | `status` | Penanganan di aplikasi |
 |---|---|
 | `ok` | Entri ditandai tersinkron dan `server_id` disimpan. Untuk order, nomor struk sementara `T…` diganti `order_number` dari server. `duplicate: true` berarti sudah pernah diterima; diperlakukan sama seperti `ok` |
-| `rejected` | Ditolak karena alasan bisnis. Entri menjadi "Perlu perhatian" dan tidak dikirim ulang otomatis. Kasir bisa "Coba lagi" atau "Abaikan" di panel sinkron |
+| `rejected` | Ditolak karena alasan bisnis. Entri menjadi "Perlu perhatian" dan tidak dikirim ulang otomatis. Kasir bisa "Coba Lagi" atau "Abaikan" di panel sinkron |
 | `retry` | Belum bisa diproses (misalnya `session_unknown`, `in_progress`, `server_error`). Entri tetap antri dan dikirim ulang dengan jeda 30 detik, 1 menit, 2 menit, lalu 5 menit |
 
 Respons non-200 menghentikan putaran sinkron, dan entri di batch itu tetap antri:

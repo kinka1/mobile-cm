@@ -94,7 +94,7 @@ Each feature under `lib/features/<feature>/` (`auth`, `cashier`, `products`, `st
 - `lib/features/sync/` owns the outbox:
   - `SyncEngine` sends the oldest entries first in batches of at most 20 to `POST /pos/sync` and applies the per-entry results (`ok`, `rejected`, `retry`).
   - `SyncController` runs rounds single-flight. Triggers: a write (`nudge`), app resume, a store change, a 30 s poll while data is queued, and Cek & Sinkronkan. It exposes the queue counts and the network state (online, slow from 3 s, offline). After a failed round it retries after 30 s, 1 m, 2 m, then 5 m.
-  - After a successful round it purges synced sessions that are closed and older than 7 days. `pending` and `failed` entries are never purged.
+  - After any round that did not fail on the network it purges synced sessions that are closed and older than 7 days. `pending` and `failed` entries are never purged.
   - `SyncStatusIndicator` and `SyncPanel` show the state in the UI.
 - `OfflineBootstrapper` prepares each store on first use: one online pass fills the menu cache and imports the open cashier session and table carts. Until then the store needs the network.
 
