@@ -166,15 +166,10 @@ class _SavedCartTile extends StatelessWidget {
 }
 
 class _CartPane extends ConsumerStatefulWidget {
-  const _CartPane({
-    required this.onOpen,
-    required this.onPay,
-    required this.showSyncStatus,
-  });
+  const _CartPane({required this.onOpen, required this.onPay});
 
   final ValueChanged<CashierScreen> onOpen;
   final VoidCallback onPay;
-  final bool showSyncStatus;
 
   @override
   ConsumerState<_CartPane> createState() => _CartPaneState();
@@ -210,14 +205,7 @@ class _CartPaneState extends ConsumerState<_CartPane> {
           padding: const EdgeInsets.fromLTRB(24, 14, 24, 18),
           child: Row(
             children: [
-              Expanded(
-                child: Align(
-                  alignment: Alignment.centerLeft,
-                  child: widget.showSyncStatus
-                      ? const SyncStatusIndicator()
-                      : const SizedBox.shrink(),
-                ),
-              ),
+              const Spacer(),
               IconButton(onPressed: () {}, icon: const Icon(Icons.percent)),
               IconButton(
                 onPressed: () => widget.onOpen(CashierScreen.products),

@@ -256,11 +256,12 @@ class _ProductTopBar extends StatelessWidget {
                 Expanded(
                   child: Text(
                     showDeleted ? 'Produk Terhapus' : 'Produk',
+                    maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: _productTitleStyle,
                   ),
                 ),
-                const SyncStatusIndicator(),
+                const SyncStatusIndicator(share: .5),
                 if (!showDeleted) ...[
                   IconButton(
                     onPressed: onOpenDeleted,

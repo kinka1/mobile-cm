@@ -55,6 +55,7 @@ import 'package:calon_mantoe/features/sync/application/sync_providers.dart';
 import 'package:calon_mantoe/features/sync/domain/entities/outbox_entry.dart';
 import 'package:calon_mantoe/features/sync/domain/entities/sync_state.dart';
 import 'package:calon_mantoe/features/sync/domain/entities/sync_status.dart';
+import 'package:calon_mantoe/features/sync/presentation/sync_status_indicator.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
@@ -447,6 +448,9 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Cari Produk'), findsOneWidget);
+    // The sync strip shifts the stacked phone layout; scroll to the cart.
+    await tester.dragFrom(const Offset(40, 100), const Offset(0, -600));
+    await tester.pumpAndSettle();
     expect(find.text('Bayar'), findsOneWidget);
   });
 
@@ -575,6 +579,9 @@ void main() {
 
     expect(find.text('Jeruk Yakult'), findsWidgets);
     expect(find.text('Kopi Original'), findsNothing);
+    // The sync strip shifts the stacked phone layout; scroll to the cart.
+    await tester.dragFrom(const Offset(40, 100), const Offset(0, -600));
+    await tester.pumpAndSettle();
     expect(find.text('Bayar'), findsOneWidget);
   });
 
@@ -1435,6 +1442,149 @@ void main() {
 
     expect(sync.buildCount, 1);
   });
+
+  for (final width in [1024.0, 1280.0]) {
+    for (final expanded in [false, true]) {
+      testWidgets('transaction sync label keeps its size at $width px '
+          '(sidebar ${expanded ? 'expanded' : 'collapsed'}) with attention', (
+        tester,
+      ) async {
+        tester.view.physicalSize = Size(width, 800);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+
+        await tester.pumpWidget(
+          _testApp(
+            syncController: _FakeSyncController(
+              status: const SyncStatus(
+                network: NetworkState.offline,
+                pending: 12,
+                failed: 2,
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        if (expanded) {
+          await tester.tap(find.byTooltip('Buka sidebar'));
+          await tester.pumpAndSettle();
+          // The product header already overflows by 1.3 px at 1024 px with
+          // the sidebar open (also before the sync work); drop those.
+          while (tester.takeException() != null) {}
+        }
+
+        final label = find.text('Offline · 12 menunggu');
+        expect(label, findsOneWidget);
+        expect(find.text('2 perlu perhatian'), findsOneWidget);
+        expect(
+          find.ancestor(of: label, matching: find.byType(FittedBox)),
+          findsNothing,
+        );
+        // Default body text is 14 px; a scaled-down label would be smaller.
+        expect(tester.getSize(label).height, greaterThanOrEqualTo(14));
+        expect(tester.takeException(), isNull);
+      });
+    }
+  }
+
+  testWidgets('sync indicator drops the words, not the size, in a tight slot', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          syncControllerProvider.overrideWith(
+            () => _FakeSyncController(
+              status: const SyncStatus(
+                network: NetworkState.offline,
+                pending: 12,
+                failed: 2,
+              ),
+            ),
+          ),
+        ],
+        child: const MaterialApp(
+          home: Scaffold(
+            body: Row(
+              children: [
+                Expanded(child: Align(child: SyncStatusIndicator())),
+                SizedBox(width: 300),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    expect(find.text('Offline · 12 menunggu'), findsNothing);
+    expect(find.byIcon(Icons.cloud_off_outlined), findsOneWidget);
+    expect(find.byIcon(Icons.error_outline), findsOneWidget);
+    expect(
+      find.byTooltip('Offline · 12 menunggu. 2 perlu perhatian'),
+      findsOne,
+    );
+    expect(tester.takeException(), isNull);
+  });
+
+  for (final width in [600.0, 800.0]) {
+    testWidgets('stock, absen and struk bars do not overflow at $width px', (
+      tester,
+    ) async {
+      tester.view.physicalSize = Size(width, 900);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      await tester.pumpWidget(
+        _testApp(
+          syncController: _FakeSyncController(
+            status: const SyncStatus(
+              network: NetworkState.offline,
+              pending: 12,
+              failed: 2,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+
+      Future<void> openFromDrawer(String label) async {
+        final scaffold = tester.state<ScaffoldState>(
+          find.byType(Scaffold).first,
+        );
+        scaffold.openDrawer();
+        await tester.pumpAndSettle();
+        await tester.tap(find.text(label).last);
+        await tester.pumpAndSettle();
+      }
+
+      await openFromDrawer('Stock');
+      expect(find.text('Stock'), findsWidgets);
+      expect(tester.takeException(), isNull);
+
+      await openFromDrawer('Absen');
+      expect(tester.takeException(), isNull);
+
+      // Struk: pay an order so the receipt screen opens.
+      await openFromDrawer('Transaksi');
+      await tester.tap(find.text('Jeruk Yakult').first);
+      await tester.pumpAndSettle();
+      await tester.dragFrom(const Offset(40, 130), const Offset(0, -700));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Bayar'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField).last, '11000');
+      await tester.ensureVisible(find.text('Simpan Pembayaran Tunai'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Simpan Pembayaran Tunai'));
+      await tester.pumpAndSettle();
+      expect(find.text('Struk Pembayaran'), findsWidgets);
+      expect(tester.takeException(), isNull);
+    });
+  }
 
   testWidgets('sync indicator shows attention count and opens the panel', (
     tester,

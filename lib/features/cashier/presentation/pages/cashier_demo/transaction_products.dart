@@ -29,51 +29,63 @@ class TransactionScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final wide = MediaQuery.sizeOf(context).width >= 1000;
-    final mediaQuery = MediaQuery.of(context);
-    final availableHeight =
-        mediaQuery.size.height - mediaQuery.padding.vertical;
-    final productPane = _ProductPane(onOpen: onOpen, showSyncStatus: !wide);
-    final cartPane = _CartPane(
-      onOpen: onOpen,
-      onPay: onPay,
-      showSyncStatus: wide,
-    );
+    final productPane = _ProductPane(onOpen: onOpen);
+    final cartPane = _CartPane(onOpen: onOpen, onPay: onPay);
 
     return SafeArea(
-      child: RefreshIndicator(
-        onRefresh: () => _refresh(context, ref),
-        child: wide
-            ? SingleChildScrollView(
-                physics: const AlwaysScrollableScrollPhysics(),
-                child: SizedBox(
-                  height: availableHeight,
-                  child: Row(
-                    children: [
-                      Expanded(flex: 3, child: productPane),
-                      const VerticalDivider(width: 1, color: AppColors.line),
-                      Expanded(flex: 2, child: cartPane),
-                    ],
-                  ),
-                ),
-              )
-            : ListView(
-                physics: const AlwaysScrollableScrollPhysics(),
-                children: [
-                  SizedBox(height: 560, child: productPane),
-                  const Divider(height: 1, color: AppColors.line),
-                  SizedBox(height: 390, child: cartPane),
-                ],
+      child: Column(
+        children: [
+          // Transaksi has no top bar; this strip gives the sync status a slot
+          // wide enough for its label at every tablet and phone width.
+          const Padding(
+            padding: EdgeInsets.fromLTRB(24, 6, 24, 0),
+            child: Align(
+              alignment: Alignment.centerRight,
+              child: SyncStatusIndicator(),
+            ),
+          ),
+          Expanded(
+            child: LayoutBuilder(
+              builder: (context, constraints) => RefreshIndicator(
+                onRefresh: () => _refresh(context, ref),
+                child: wide
+                    ? SingleChildScrollView(
+                        physics: const AlwaysScrollableScrollPhysics(),
+                        child: SizedBox(
+                          height: constraints.maxHeight,
+                          child: Row(
+                            children: [
+                              Expanded(flex: 3, child: productPane),
+                              const VerticalDivider(
+                                width: 1,
+                                color: AppColors.line,
+                              ),
+                              Expanded(flex: 2, child: cartPane),
+                            ],
+                          ),
+                        ),
+                      )
+                    : ListView(
+                        physics: const AlwaysScrollableScrollPhysics(),
+                        children: [
+                          SizedBox(height: 560, child: productPane),
+                          const Divider(height: 1, color: AppColors.line),
+                          SizedBox(height: 390, child: cartPane),
+                        ],
+                      ),
               ),
+            ),
+          ),
+        ],
       ),
     );
   }
 }
 
 class _ProductPane extends ConsumerStatefulWidget {
-  const _ProductPane({required this.onOpen, required this.showSyncStatus});
+  const _ProductPane({required this.onOpen});
 
   final ValueChanged<CashierScreen> onOpen;
-  final bool showSyncStatus;
 
   @override
   ConsumerState<_ProductPane> createState() => _ProductPaneState();
@@ -112,9 +124,7 @@ class _ProductPaneState extends ConsumerState<_ProductPane> {
                 size: 42,
               ),
               const SizedBox(width: 12),
-              Flexible(
-                child: _TwoLineTitle(title: userName, subtitle: 'Kasir'),
-              ),
+              _TwoLineTitle(title: userName, subtitle: 'Kasir'),
               const SizedBox(width: 24),
               Expanded(
                 child: _SearchField(
@@ -124,7 +134,6 @@ class _ProductPaneState extends ConsumerState<_ProductPane> {
                 ),
               ),
               const SizedBox(width: 18),
-              if (widget.showSyncStatus) const SyncStatusIndicator(),
               IconButton(
                 onPressed: () {},
                 icon: const Icon(Icons.qr_code_scanner),

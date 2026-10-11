@@ -214,53 +214,65 @@ class _ReceiptTopBar extends StatelessWidget {
           children: [
             IconButton(onPressed: onBack, icon: const Icon(Icons.arrow_back)),
             const SizedBox(width: 8),
-            Text('Struk Pembayaran', style: _Styles.title),
-            const Spacer(),
-            const SyncStatusIndicator(),
-            InkWell(
-              onTap: onConnect,
-              borderRadius: BorderRadius.circular(999),
-              child: Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 12,
-                  vertical: 8,
-                ),
-                decoration: BoxDecoration(
-                  color: connected
-                      ? AppColors.green.withValues(alpha: .1)
-                      : AppColors.surface,
-                  borderRadius: BorderRadius.circular(999),
-                  border: Border.all(
-                    color: connected ? AppColors.green : AppColors.line,
+            Expanded(
+              child: Text(
+                'Struk Pembayaran',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: _Styles.title,
+              ),
+            ),
+            const SyncStatusIndicator(share: .5),
+            Flexible(
+              child: InkWell(
+                onTap: onConnect,
+                borderRadius: BorderRadius.circular(999),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 8,
                   ),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    if (loading)
-                      const SizedBox.square(
-                        dimension: 14,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      )
-                    else
-                      Icon(
-                        connected
-                            ? Icons.bluetooth_connected
-                            : Icons.bluetooth_disabled,
-                        size: 16,
-                        color: connected ? AppColors.green : AppColors.muted,
-                      ),
-                    const SizedBox(width: 8),
-                    Text(
-                      loading
-                          ? 'Memeriksa Printer'
-                          : connection?.statusLabel ?? 'Belum Terhubung',
-                      style: TextStyle(
-                        color: connected ? AppColors.green : AppColors.ink,
-                        fontWeight: FontWeight.w800,
-                      ),
+                  decoration: BoxDecoration(
+                    color: connected
+                        ? AppColors.green.withValues(alpha: .1)
+                        : AppColors.surface,
+                    borderRadius: BorderRadius.circular(999),
+                    border: Border.all(
+                      color: connected ? AppColors.green : AppColors.line,
                     ),
-                  ],
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (loading)
+                        const SizedBox.square(
+                          dimension: 14,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      else
+                        Icon(
+                          connected
+                              ? Icons.bluetooth_connected
+                              : Icons.bluetooth_disabled,
+                          size: 16,
+                          color: connected ? AppColors.green : AppColors.muted,
+                        ),
+                      const SizedBox(width: 8),
+                      Flexible(
+                        child: Text(
+                          loading
+                              ? 'Memeriksa Printer'
+                              : connection?.statusLabel ?? 'Belum Terhubung',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: connected ? AppColors.green : AppColors.ink,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ),

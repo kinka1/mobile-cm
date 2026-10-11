@@ -84,7 +84,7 @@ class _TopBar extends StatelessWidget {
                 style: _Styles.title,
               ),
             ),
-            const SyncStatusIndicator(),
+            const SyncStatusIndicator(share: .5),
             if (secondaryAction != null)
               InkWell(
                 onTap: onSecondaryAction,
