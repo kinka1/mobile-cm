@@ -1,3 +1,4 @@
+import 'package:calon_mantoe/core/debug/app_logger.dart';
 import 'package:calon_mantoe/core/network/api_client.dart';
 import 'package:calon_mantoe/core/network/api_exception.dart';
 import 'package:calon_mantoe/core/network/api_response.dart';
@@ -36,7 +37,7 @@ class ApiAuthRepository implements AuthRepository {
       throw const ApiException('Login gagal.');
     }
     await _tokenStorage.saveToken(result.token);
-    await _cache.save(result.user);
+    await _remember(result.user);
     return result;
   }
 
@@ -51,7 +52,7 @@ class ApiAuthRepository implements AuthRepository {
     if (user == null) {
       throw const ApiException('User tidak ditemukan.');
     }
-    await _cache.save(user);
+    await _remember(user);
     return user;
   }
 
@@ -85,8 +86,22 @@ class ApiAuthRepository implements AuthRepository {
     if (user == null) {
       throw const ApiException('Gagal mengganti store.');
     }
-    await _cache.save(user);
-    return user;
+    // The response has no username; keep the one we already know.
+    final known = await _cache.read();
+    final merged = known == null
+        ? user
+        : user.copyWith(username: known.username);
+    await _remember(merged);
+    return merged;
+  }
+
+  /// A local cache failure must not fail a call that succeeded online.
+  Future<void> _remember(AuthUser user) async {
+    try {
+      await _cache.save(user);
+    } catch (error) {
+      AppLogger.error('AUTH', 'could not cache the signed-in user', error);
+    }
   }
 
   @override

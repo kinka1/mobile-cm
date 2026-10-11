@@ -1,3 +1,4 @@
+import 'package:calon_mantoe/core/database/local_database.dart';
 import 'package:calon_mantoe/core/network/api_client.dart';
 import 'package:calon_mantoe/core/network/api_exception.dart';
 import 'package:calon_mantoe/core/network/network_providers.dart';
@@ -83,6 +84,15 @@ class _FakeAuthRepository implements AuthRepository {
 
   @override
   Future<void> logout() => throw UnimplementedError();
+}
+
+class _ThrowingStore extends KeyValueStore {
+  _ThrowingStore(super.local);
+
+  @override
+  Future<void> write(String key, String value) {
+    throw StateError('disk full');
+  }
 }
 
 ProviderContainer _container({
@@ -276,7 +286,13 @@ void main() {
       ApiClient(
         dio: _dioAnswering({
           '/me': _userJson,
-          '/me/current-store': {..._userJson, 'current_store_id': 7},
+          // The real API omits the username here.
+          '/me/current-store': {
+            'id': 1,
+            'name': 'Kasir Test',
+            'employee_id': 3,
+            'current_store_id': 7,
+          },
         }),
       ),
       _MemoryTokenStorage('t'),
@@ -288,6 +304,29 @@ void main() {
 
     await repository.updateCurrentStore(storeId: 7);
     expect((await cache.read())?.currentStoreId, 7);
+    expect((await cache.read())?.username, 'operator');
+  });
+
+  test('a failing cache write does not fail login or getMe', () async {
+    final database = await openTestDatabase();
+    final tokens = _MemoryTokenStorage(null);
+    final repository = ApiAuthRepository(
+      ApiClient(
+        dio: _dioAnswering({
+          '/auth/login': {'token': 'new-token', 'user': _userJson},
+          '/me': _userJson,
+        }),
+      ),
+      tokens,
+      AuthUserCache(_ThrowingStore(database)),
+    );
+
+    final result = await repository.login(username: 'operator', password: 'x');
+    final me = await repository.getMe();
+
+    expect(result.user.username, 'operator');
+    expect(me.username, 'operator');
+    expect(tokens.token, 'new-token');
   });
 
   test('a corrupt cache entry reads as no user', () async {
