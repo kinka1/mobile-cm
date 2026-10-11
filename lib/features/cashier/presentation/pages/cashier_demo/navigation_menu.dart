@@ -17,6 +17,8 @@ enum CashierScreen {
   settings,
 }
 
+const _appVersionName = '1.0.1';
+
 class _SideMenu extends StatelessWidget {
   const _SideMenu({
     required this.selected,
@@ -124,6 +126,17 @@ class _SideMenu extends StatelessWidget {
               selected: false,
               onTap: onLogout,
             ),
+            if (expanded) ...[
+              const SizedBox(height: 4),
+              const Text(
+                'Versi $_appVersionName',
+                style: TextStyle(
+                  color: AppColors.muted,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ],
             const SizedBox(height: 12),
           ],
         ),
@@ -288,6 +301,17 @@ class _DemoDrawer extends ConsumerWidget {
                 Navigator.pop(context);
                 onLogout();
               },
+            ),
+            const Padding(
+              padding: EdgeInsets.only(bottom: 12),
+              child: Text(
+                'Versi $_appVersionName',
+                style: TextStyle(
+                  color: AppColors.muted,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
             ),
           ],
         ),

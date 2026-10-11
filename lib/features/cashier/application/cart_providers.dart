@@ -322,9 +322,17 @@ class CartController extends Notifier<CartState> {
         );
       }
 
+      AppLogger.info(
+        'CART',
+        'sync cartId=$selectedCartId itemLines=${itemsToSave.length} totalQty=${itemsToSave.fold<int>(0, (total, item) => total + item.quantity)} items=${itemsToSave.map((item) => '${item.type}:${item.displayName}x${item.quantity}').join(',')}',
+      );
       final cart = await repository.syncItems(
         cartId: selectedCartId,
         items: itemsToSave,
+      );
+      AppLogger.info(
+        'CART',
+        'sync response cartId=${cart.id} itemLines=${cart.items.length} totalQty=${cart.items.fold<int>(0, (total, item) => total + item.quantity)} items=${cart.items.map((item) => '${item.type}:${item.displayName}x${item.quantity}').join(',')}',
       );
       _deletedItemIds.clear();
       _hasLocalChanges = false;
@@ -415,6 +423,10 @@ class CartController extends Notifier<CartState> {
         customerName: customerName?.trim().isEmpty ?? true
             ? null
             : customerName!.trim(),
+      );
+      AppLogger.info(
+        'CHECKOUT',
+        'order response id=${order.id} details=${order.details.length} totalQty=${order.details.fold<int>(0, (total, detail) => total + detail.quantity)} items=${order.details.map((detail) => '${detail.productName}x${detail.quantity}').join(',')}',
       );
       AppLogger.info('CHECKOUT', 'order success, clearing cart');
       _loadedStoreId = storeId;
