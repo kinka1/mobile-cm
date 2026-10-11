@@ -85,7 +85,8 @@ void main() {
 
   test('session summary follows the expected cash formula', () {
     const session = CashierSession(
-      id: 1,
+      id: 4,
+      serverId: 99,
       storeId: 1,
       employeeId: 2,
       openingCash: 500000,
@@ -102,6 +103,7 @@ void main() {
       ],
       movements: [_move('cash_in', 50000), _move('cash_out', 20000)],
     );
+    expect(summary.cashierSessionId, 4);
     expect(summary.cashSales, 32000);
     expect(summary.qrisSales, 15000);
     expect(summary.transferSales, 5000);

@@ -22,7 +22,7 @@ CashierSessionSummary computeSessionSummary({
   final closingCash = session.closingCash;
 
   return CashierSessionSummary(
-    cashierSessionId: session.serverId ?? session.id,
+    cashierSessionId: session.id,
     storeId: session.storeId,
     employeeId: session.employeeId,
     status: session.status,
