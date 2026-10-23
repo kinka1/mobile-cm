@@ -28,6 +28,22 @@ double _parseMoney(String value) {
   return double.tryParse(normalized) ?? 0;
 }
 
+/// A percentage with a comma or a dot as the decimal mark: "7,5" is 7.5,
+/// "7," is 7 and ",5" is 0.5. An empty field is 0; text that is not one
+/// number, such as "7,,5", is null.
+double? _parsePercent(String value) {
+  final text = value.trim();
+  if (text.isEmpty) return 0;
+  final match = RegExp(r'^(\d*)[.,]?(\d*)$').firstMatch(text);
+  if (match == null) return null;
+  final whole = match[1]!;
+  final fraction = match[2]!;
+  if (whole.isEmpty && fraction.isEmpty) return null;
+  return double.parse(
+    '${whole.isEmpty ? '0' : whole}.${fraction.isEmpty ? '0' : fraction}',
+  );
+}
+
 String _cashMovementCompactLabel(CashMovement movement) {
   final description = movement.description?.trim();
   if (description != null && description.isNotEmpty) return description;

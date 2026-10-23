@@ -1519,7 +1519,7 @@ Kolom terakhir menunjukkan pemakaian oleh aplikasi sejak mode offline. Endpoint 
 | Set current store | `POST` | `/api/me/current-store` | Dipakai |
 | Logout | `POST` | `/api/auth/logout` | Dipakai |
 | Menu | `GET` | `/api/pos/menu` | Dipakai |
-| Saved carts list | `GET` | `/api/pos/carts` | Dipakai hanya saat persiapan awal toko (mengimpor keranjang yang sudah ada di server) |
+| Saved carts list | `GET` | `/api/pos/carts` | Dipakai hanya saat persiapan awal toko (mengimpor keranjang yang sudah ada di server). Jika server membalas error yang menetap (500, atau 4xx selain 408 dan 429), toko tetap disiapkan tanpa keranjang itu dan kasir diberi tahu. Tanpa jawaban, atau 408, 429, 502, 503, 504, persiapan diulang |
 | Saved carts create, update, items, checkout | `POST` / `PUT` / `PATCH` / `DELETE` | `/api/pos/carts...` | Tidak dipakai (keranjang dan checkout lokal; diganti `order`) |
 | Open cashier | `POST` | `/api/pos/cashier-sessions/open` | Tidak dipakai (diganti `session_open` di `/api/pos/sync`) |
 | Current cashier | `GET` | `/api/pos/cashier-sessions/current` | Dipakai saat persiapan awal toko |
@@ -1644,7 +1644,7 @@ Server membalas HTTP 200 dengan `data.results[]` berurutan: `local_id`, `status`
 |---|---|
 | `ok` | Entri ditandai tersinkron dan `server_id` disimpan. Untuk order, nomor struk sementara `T…` diganti `order_number` dari server. `duplicate: true` berarti sudah pernah diterima; diperlakukan sama seperti `ok` |
 | `rejected` | Ditolak karena alasan bisnis. Entri menjadi "Perlu perhatian" dan tidak dikirim ulang otomatis. Kasir bisa "Coba Lagi" atau "Abaikan" di panel sinkron. "Abaikan" pada `session_open` ikut mengabaikan data sesi itu; sesi tersebut tidak menerima order atau uang masuk/keluar baru, dan penutupannya hanya disimpan di perangkat (tanpa `session_close`) |
-| `retry` | Belum bisa diproses (misalnya `session_unknown`, `in_progress`, `server_error`). Entri tetap antri dan dikirim ulang dengan jeda 30 detik, 1 menit, 2 menit, lalu 5 menit. Alasannya disimpan; hasil yang hilang atau berstatus tidak dikenal dicatat sebagai `missing_result` / `unknown_status`. Setelah 8 kali `retry` berturut-turut, entri juga masuk "Perlu perhatian" (tetap dikirim) dengan "Coba Lagi" dan "Abaikan" |
+| `retry` | Belum bisa diproses (misalnya `session_unknown`, `in_progress`, `server_error`). Entri tetap antri dan dikirim ulang dengan jeda 30 detik, 1 menit, 2 menit, lalu 5 menit. Alasannya disimpan; hasil yang hilang atau berstatus tidak dikenal dicatat sebagai `missing_result` / `unknown_status`. Setelah 8 kali `retry` berturut-turut (kegagalan jaringan untuk seluruh request tidak ikut dihitung), entri juga masuk "Perlu perhatian" (tetap dikirim) dengan "Coba Lagi" dan "Abaikan" |
 
 Respons non-200 menghentikan putaran sinkron, dan entri di batch itu tetap antri:
 
@@ -1654,6 +1654,8 @@ Respons non-200 menghentikan putaran sinkron, dan entri di batch itu tetap antri
 | 403 / 422 | Putaran berhenti dengan pesan galat; entri tetap antri |
 | 5xx, 429, atau jaringan gagal | Status jaringan menjadi offline; coba lagi dengan jeda di atas |
 
-Logout dan ganti toko ditolak selama masih ada entri yang antri atau "Perlu perhatian" (ditolak, atau 8 kali `retry`). Entri itu harus terkirim, dicoba lagi, atau diabaikan dulu.
+Logout dan ganti toko ditolak selama masih ada entri yang antri atau "Perlu perhatian" (ditolak, atau 8 kali `retry`). Entri itu harus terkirim, dicoba lagi, atau diabaikan dulu. Pengecualian: jika server menolak seluruh request sinkron untuk akun ini (4xx selain 401, 408, dan 429, misalnya `422` "user belum terhubung ke employee"), logout dan ganti toko diizinkan; data tetap tersimpan di tablet dan dikirim setelah akun lain masuk.
+
+Setiap putaran sinkron mengirim antrian toko aktif lebih dulu, lalu antrian toko lain yang masih tersisa di tablet (misalnya sebelum toko akun berubah), dengan `store_id` toko tersebut. Backend memeriksa `store_id` itu terhadap toko yang boleh diakses akun. Tablet tidak memulai sinkron selama tidak ada akun yang login; logout di tengah sinkron menghentikan pengiriman sebelum batch berikutnya.
 
 Aplikasi juga memanggil `GET /api/me` untuk "Cek & Sinkronkan" (mengukur latensi; balasan 3 detik atau lebih ditampilkan "Lambat").

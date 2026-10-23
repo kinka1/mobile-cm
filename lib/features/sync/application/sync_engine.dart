@@ -40,7 +40,8 @@ class SyncRoundResult {
 /// a whole request fails. It has no timers and does not guard concurrency.
 ///
 /// A round sends each entry at most once. With `ignoreBackoff` it also sends
-/// pending entries whose next attempt time has not come yet.
+/// pending entries whose next attempt time has not come yet. It stops before
+/// the next batch once `keepGoing` returns false, e.g. after a sign-out.
 class SyncEngine {
   SyncEngine({required this.outbox, required this.remote, required this.now});
 
@@ -53,6 +54,7 @@ class SyncEngine {
   Future<SyncRoundResult> run({
     required int storeId,
     bool ignoreBackoff = false,
+    bool Function()? keepGoing,
   }) async {
     await outbox.resetInFlight();
 
@@ -62,7 +64,7 @@ class SyncEngine {
     Duration? latency;
     final sentIds = <int>{};
 
-    while (true) {
+    while (keepGoing == null || keepGoing()) {
       final batch = await outbox.nextBatch(
         storeId: storeId,
         now: now(),

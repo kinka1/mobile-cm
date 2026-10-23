@@ -6,6 +6,7 @@ class SyncCounts {
     required this.failed,
     required this.pendingByType,
     this.stuck = 0,
+    this.otherStores = 0,
   });
 
   /// Entries waiting to be sent, without the stuck ones.
@@ -15,6 +16,10 @@ class SyncCounts {
   /// Pending entries the server keeps asking to resend (see
   /// [OutboxEntry.isStuck]).
   final int stuck;
+
+  /// Entries other stores still have to send, e.g. queued before the
+  /// account's store changed. Rejected ones are not counted.
+  final int otherStores;
 
   /// [pending] per entry type.
   final Map<SyncEntryType, int> pendingByType;
@@ -29,11 +34,13 @@ class SyncStatus {
     this.pending = 0,
     this.failed = 0,
     this.stuck = 0,
+    this.otherStores = 0,
     this.pendingByType = const {},
     this.syncing = false,
     this.lastSyncedAt,
     this.lastLatency,
     this.lastError,
+    this.refused = false,
     this.dataVersion = 0,
   });
 
@@ -49,6 +56,9 @@ class SyncStatus {
   /// attention too, but are still sent.
   final int stuck;
 
+  /// Entries other stores still have to send; each round sends them too.
+  final int otherStores;
+
   final Map<SyncEntryType, int> pendingByType;
   final bool syncing;
 
@@ -60,6 +70,10 @@ class SyncStatus {
   /// Why the last round failed; null after a round without a failure.
   final String? lastError;
 
+  /// The server refused the last round's whole request for this account (a
+  /// 4xx other than 401, 408 and 429), so waiting will not send the data.
+  final bool refused;
+
   /// Grows whenever sync changed local data (results applied, or an entry
   /// retried or ignored). Providers that show local data watch it.
   final int dataVersion;
@@ -67,12 +81,15 @@ class SyncStatus {
   /// Entries listed under "perlu perhatian".
   int get attention => failed + stuck;
 
+  /// Entries waiting to be sent, from every store.
+  int get waiting => pending + otherStores;
+
   String get label => switch (network) {
     NetworkState.online =>
-      pending == 0 ? 'Online · tersinkron' : 'Online · $pending menunggu',
-    NetworkState.slow => 'Lambat · $pending menunggu',
-    NetworkState.offline => 'Offline · $pending menunggu',
-    NetworkState.unknown => pending == 0 ? 'Tersinkron' : '$pending menunggu',
+      waiting == 0 ? 'Online · tersinkron' : 'Online · $waiting menunggu',
+    NetworkState.slow => 'Lambat · $waiting menunggu',
+    NetworkState.offline => 'Offline · $waiting menunggu',
+    NetworkState.unknown => waiting == 0 ? 'Tersinkron' : '$waiting menunggu',
   };
 
   SyncStatus copyWith({
@@ -80,12 +97,14 @@ class SyncStatus {
     int? pending,
     int? failed,
     int? stuck,
+    int? otherStores,
     Map<SyncEntryType, int>? pendingByType,
     bool? syncing,
     DateTime? lastSyncedAt,
     Duration? lastLatency,
     String? lastError,
     bool clearLastError = false,
+    bool? refused,
     int? dataVersion,
   }) {
     return SyncStatus(
@@ -93,11 +112,13 @@ class SyncStatus {
       pending: pending ?? this.pending,
       failed: failed ?? this.failed,
       stuck: stuck ?? this.stuck,
+      otherStores: otherStores ?? this.otherStores,
       pendingByType: pendingByType ?? this.pendingByType,
       syncing: syncing ?? this.syncing,
       lastSyncedAt: lastSyncedAt ?? this.lastSyncedAt,
       lastLatency: lastLatency ?? this.lastLatency,
       lastError: clearLastError ? null : lastError ?? this.lastError,
+      refused: refused ?? this.refused,
       dataVersion: dataVersion ?? this.dataVersion,
     );
   }

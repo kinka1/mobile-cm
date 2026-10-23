@@ -160,7 +160,7 @@ class SyncStatusIndicator extends ConsumerWidget {
     if (status.network == NetworkState.offline) {
       return (Icons.cloud_off_outlined, AppColors.muted);
     }
-    final waiting = status.pending > 0 || status.network == NetworkState.slow;
+    final waiting = status.waiting > 0 || status.network == NetworkState.slow;
     return waiting
         ? (Icons.cloud_upload_outlined, AppColors.ink)
         : (Icons.cloud_done_outlined, AppColors.green);

@@ -5,7 +5,11 @@ import 'package:calon_mantoe/features/cashier/domain/entities/cashier_session_su
 import 'package:calon_mantoe/features/cashier/domain/entities/pos_order.dart';
 
 abstract class CashierSessionRepository {
-  Future<CashierSession?> getCurrentSession({required int storeId});
+  /// The open session of [employeeId] in [storeId], if any.
+  Future<CashierSession?> getCurrentSession({
+    required int storeId,
+    required int employeeId,
+  });
 
   Future<List<CashierSession>> getSessions({
     required int storeId,
@@ -17,7 +21,8 @@ abstract class CashierSessionRepository {
 
   Future<CashierSessionPrintSummary> getPrintSummary({required int sessionId});
 
-  Future<List<PosOrder>> getOrders({required int sessionId, int perPage = 100});
+  /// Every order of the session, newest first.
+  Future<List<PosOrder>> getOrders({required int sessionId});
 
   Future<void> addCashMovement({
     required int sessionId,
@@ -27,10 +32,8 @@ abstract class CashierSessionRepository {
     String? description,
   });
 
-  Future<List<CashMovement>> getCashMovements({
-    required int sessionId,
-    int perPage = 100,
-  });
+  /// Every cash movement of the session, newest first.
+  Future<List<CashMovement>> getCashMovements({required int sessionId});
 
   Future<CashierSession> openSession({
     required int storeId,

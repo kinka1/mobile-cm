@@ -42,12 +42,15 @@ class LocalCashierSessionRepository implements CashierSessionRepository {
   String get _timestamp => _now().toUtc().toIso8601String();
 
   @override
-  Future<CashierSession?> getCurrentSession({required int storeId}) async {
+  Future<CashierSession?> getCurrentSession({
+    required int storeId,
+    required int employeeId,
+  }) async {
     final db = await _db.database;
     final rows = await db.query(
       'cashier_sessions',
-      where: 'store_id = ? AND status = ?',
-      whereArgs: [storeId, 'open'],
+      where: 'store_id = ? AND employee_id = ? AND status = ?',
+      whereArgs: [storeId, employeeId, 'open'],
       orderBy: 'opened_at DESC, id DESC',
       limit: 1,
     );
@@ -103,21 +106,15 @@ class LocalCashierSessionRepository implements CashierSessionRepository {
   }
 
   @override
-  Future<List<PosOrder>> getOrders({
-    required int sessionId,
-    int perPage = 100,
-  }) async {
+  Future<List<PosOrder>> getOrders({required int sessionId}) async {
     final db = await _db.database;
-    return _loadOrders(db, sessionId, limit: perPage);
+    return _loadOrders(db, sessionId);
   }
 
   @override
-  Future<List<CashMovement>> getCashMovements({
-    required int sessionId,
-    int perPage = 100,
-  }) async {
+  Future<List<CashMovement>> getCashMovements({required int sessionId}) async {
     final db = await _db.database;
-    return _loadMovements(db, sessionId, limit: perPage);
+    return _loadMovements(db, sessionId);
   }
 
   @override
@@ -176,9 +173,9 @@ class LocalCashierSessionRepository implements CashierSessionRepository {
     });
   }
 
-  /// Stores the session the server already has open, inside [txn], unless a
-  /// local session is already open for the store. It is `synced`, so no outbox
-  /// entry is queued.
+  /// Stores the session the server already has open, inside [txn], unless its
+  /// employee already has a local session open in the store. It is `synced`,
+  /// so no outbox entry is queued.
   Future<void> importOpenSession(
     Transaction txn,
     CashierSession session,
@@ -186,8 +183,8 @@ class LocalCashierSessionRepository implements CashierSessionRepository {
     final existing = await txn.query(
       'cashier_sessions',
       columns: ['id'],
-      where: 'store_id = ? AND status = ?',
-      whereArgs: [session.storeId, 'open'],
+      where: 'store_id = ? AND employee_id = ? AND status = ?',
+      whereArgs: [session.storeId, session.employeeId, 'open'],
       limit: 1,
     );
     if (existing.isNotEmpty) return;
@@ -347,15 +344,13 @@ class LocalCashierSessionRepository implements CashierSessionRepository {
 
   Future<List<PosOrder>> _loadOrders(
     DatabaseExecutor executor,
-    int sessionId, {
-    int? limit,
-  }) async {
+    int sessionId,
+  ) async {
     final orderRows = await executor.query(
       'orders',
       where: 'session_id = ?',
       whereArgs: [sessionId],
       orderBy: 'ordered_at DESC, id DESC',
-      limit: limit,
     );
     final orders = <PosOrder>[];
     for (final row in orderRows) {
@@ -372,15 +367,13 @@ class LocalCashierSessionRepository implements CashierSessionRepository {
 
   Future<List<CashMovement>> _loadMovements(
     DatabaseExecutor executor,
-    int sessionId, {
-    int? limit,
-  }) async {
+    int sessionId,
+  ) async {
     final rows = await executor.query(
       'cash_movements',
       where: 'session_id = ?',
       whereArgs: [sessionId],
       orderBy: 'created_at DESC, id DESC',
-      limit: limit,
     );
     return rows.map(cashMovementFromRow).toList(growable: false);
   }

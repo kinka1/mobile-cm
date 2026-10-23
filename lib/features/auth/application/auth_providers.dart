@@ -52,7 +52,7 @@ class AuthController extends AsyncNotifier<AuthState> {
       );
       return AuthState.authenticated(user: user, token: token);
     } catch (error) {
-      if (error is ApiException && error.statusCode == 401) {
+      if (_refusedByServer(error)) {
         AppLogger.error('AUTH', 'token rejected, clearing token', error);
         await tokenStorage.clearToken();
         return const AuthState.unauthenticated();
@@ -96,6 +96,18 @@ class AuthController extends AsyncNotifier<AuthState> {
     } finally {
       state = const AsyncData(AuthState.unauthenticated());
     }
+  }
+
+  /// The server answered /me with a 4xx (other than a timeout or rate
+  /// limit), so the token is no good. No status, 5xx, 408 and 429 say
+  /// nothing about the token.
+  bool _refusedByServer(Object error) {
+    final status = error is ApiException ? error.statusCode : null;
+    return status != null &&
+        status >= 400 &&
+        status < 500 &&
+        status != 408 &&
+        status != 429;
   }
 
   Future<void> _expireSession() async {

@@ -42,10 +42,10 @@ SyncRoundResult _delivered({int sent = 1, int latencyMs = 300}) {
   );
 }
 
-AuthState _signedInAt(int storeId) {
+AuthState _signedInAt(int storeId, {int userId = 1}) {
   return AuthState.authenticated(
     user: AuthUser(
-      id: 1,
+      id: userId,
       name: 'Kasir Test',
       username: 'operator',
       employeeId: 3,
@@ -60,12 +60,19 @@ class _FakeAuthController extends AuthController {
   Future<AuthState> build() async => _signedInAt(_storeId);
 
   void moveToStore(int storeId) => state = AsyncData(_signedInAt(storeId));
+
+  void signOut() => state = const AsyncData(AuthState.unauthenticated());
+
+  void signIn({int userId = 1}) =>
+      state = AsyncData(_signedInAt(_storeId, userId: userId));
 }
 
 class _FakeOutbox implements OutboxRepository {
   int pending = 0;
   int failed = 0;
   int stuck = 0;
+  int otherStores = 0;
+  List<int> otherStoreIds = const [];
   Map<SyncEntryType, int> pendingByType = const {};
   List<OutboxEntry> attentionEntries = const [];
   final countedStores = <int>[];
@@ -80,8 +87,14 @@ class _FakeOutbox implements OutboxRepository {
       pending: pending,
       failed: failed,
       stuck: stuck,
+      otherStores: otherStores,
       pendingByType: pendingByType,
     );
+  }
+
+  @override
+  Future<List<int>> otherStoresToSend({required int storeId}) async {
+    return otherStoreIds.where((id) => id != storeId).toList();
   }
 
   @override
@@ -117,6 +130,7 @@ class _FakeEngine implements SyncEngine {
       const SyncRoundResult();
   final stores = <int>[];
   final ignoredBackoff = <bool>[];
+  bool Function()? lastKeepGoing;
   int _running = 0;
   int maxRunning = 0;
 
@@ -126,8 +140,10 @@ class _FakeEngine implements SyncEngine {
   Future<SyncRoundResult> run({
     required int storeId,
     bool ignoreBackoff = false,
+    bool Function()? keepGoing,
   }) async {
     stores.add(storeId);
+    lastKeepGoing = keepGoing;
     ignoredBackoff.add(ignoreBackoff);
     _running++;
     if (_running > maxRunning) maxRunning = _running;
@@ -193,6 +209,53 @@ class _CountingSessions implements CashierSessionRepository {
   }) async {
     reads++;
     return const [];
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+/// Has one open session. Reads after the first wait for [reread] when set.
+class _OpenSession implements CashierSessionRepository {
+  static const open = CashierSession(
+    id: 7,
+    storeId: _storeId,
+    employeeId: 3,
+    openingCash: 500000,
+    status: 'open',
+    openedAt: '2026-10-11T01:00:00.000Z',
+  );
+
+  Future<CashierSession?>? reread;
+  int reads = 0;
+  int? closedId;
+
+  @override
+  Future<CashierSession?> getCurrentSession({
+    required int storeId,
+    required int employeeId,
+  }) {
+    reads++;
+    final pending = reread;
+    return reads == 1 || pending == null ? Future.value(open) : pending;
+  }
+
+  @override
+  Future<CashierSession> closeSession({
+    required int sessionId,
+    required double closingCash,
+    String? closingNotes,
+  }) async {
+    closedId = sessionId;
+    return CashierSession(
+      id: sessionId,
+      storeId: _storeId,
+      employeeId: 3,
+      openingCash: 500000,
+      status: 'closed',
+      openedAt: open.openedAt,
+      closingCash: closingCash,
+    );
   }
 
   @override
@@ -370,6 +433,272 @@ void main() {
     await container.read(cashierSessionsProvider.future);
     expect(orders.reads, 2);
     expect(sessions.reads, 2);
+  });
+
+  test('the cashier closes while a sync re-reads the session', () async {
+    final sessions = _OpenSession();
+    final container = await startController(sessions: sessions);
+    addTearDown(container.dispose);
+    container.listen(currentCashierSessionProvider, (_, _) {});
+    await container.read(currentCashierSessionProvider.future);
+
+    final reread = Completer<CashierSession?>();
+    sessions.reread = reread.future;
+    engine.onRun = (_) async => _delivered();
+    await controllerOf(container).nudge();
+
+    // The view keeps the session while it is read again: no spinner.
+    final current = container.read(currentCashierSessionProvider);
+    expect(sessions.reads, 2);
+    expect(current.isLoading, isTrue);
+    expect(
+      current.when(
+        data: (session) => session?.id,
+        error: (_, _) => null,
+        loading: () => null,
+      ),
+      7,
+    );
+
+    await container
+        .read(currentCashierSessionProvider.notifier)
+        .closeSession(closingCash: 500000);
+
+    expect(sessions.closedId, 7);
+    reread.complete(null);
+  });
+
+  test('Abaikan and Coba Lagi wait for the round that is sending', () async {
+    final container = await startController();
+    addTearDown(container.dispose);
+    final controller = controllerOf(container);
+    final round = Completer<SyncRoundResult>();
+    engine.onRun = (_) => round.future;
+    outbox.failed = 2;
+
+    final sending = controller.nudge();
+    expect(engine.calls, 1);
+    final ignoring = controller.ignore(8);
+    final retrying = controller.retry(9);
+    await Future<void>.delayed(Duration.zero);
+
+    // The entries may be in that round: leave them until it has finished.
+    expect(outbox.ignored, isEmpty);
+    expect(outbox.retried, isEmpty);
+
+    round.complete(_delivered());
+    await Future.wait([sending, ignoring, retrying]);
+    expect(outbox.ignored, [8]);
+    expect(outbox.retried, [9]);
+  });
+
+  test('a round also sends what other stores still have queued', () async {
+    outbox
+      ..otherStores = 2
+      ..otherStoreIds = [9];
+    engine.onRun = (_) async => _delivered();
+    final container = await startController();
+    addTearDown(container.dispose);
+    await pumpEventQueue();
+
+    expect(engine.stores, [_storeId, 9]);
+    final status = container.read(syncControllerProvider);
+    expect(status.otherStores, 2);
+    expect(status.label, 'Online · 2 menunggu');
+  });
+
+  test('other stores wait while the network is down', () async {
+    outbox.otherStoreIds = [9];
+    final container = await startController();
+    addTearDown(container.dispose);
+    engine.onRun = (_) async => _networkFailure;
+
+    await controllerOf(container).nudge();
+
+    expect(engine.stores, [_storeId]);
+  });
+
+  test('a refused round lets the cashier leave, with a notice', () async {
+    outbox.pending = 2;
+    final container = await startController();
+    addTearDown(container.dispose);
+    final controller = controllerOf(container);
+    SyncStatus status() => container.read(syncControllerProvider);
+
+    engine.onRun = (_) async => const SyncRoundResult(
+      failureMessage: 'user belum terhubung ke employee',
+      failureStatus: 422,
+    );
+    await controller.nudge();
+
+    expect(status().refused, isTrue);
+    expect(pendingSyncBlocker(status()), isNull);
+    expect(
+      refusedSyncNotice(status()),
+      'Server menolak data dari akun ini: user belum terhubung ke employee. '
+      '2 data tetap tersimpan di tablet dan dikirim setelah kasir lain masuk.',
+    );
+
+    engine.onRun = (_) async => _delivered();
+    await controller.nudge();
+    expect(status().refused, isFalse);
+    expect(refusedSyncNotice(status()), isNull);
+    expect(pendingSyncBlocker(status()), isNotNull);
+  });
+
+  test(
+    'a round with nothing to send keeps what the last one learned',
+    () async {
+      outbox.pending = 2;
+      final container = await startController();
+      addTearDown(container.dispose);
+      final controller = controllerOf(container);
+      SyncStatus status() => container.read(syncControllerProvider);
+      engine.onRun = (_) async => const SyncRoundResult(
+        failureMessage: 'user belum terhubung ke employee',
+        failureStatus: 422,
+      );
+      await controller.nudge();
+      expect(status().refused, isTrue);
+
+      // Everything waits out its backoff, e.g. right after the app resumes.
+      engine.onRun = (_) async => const SyncRoundResult();
+      await controller.nudge();
+
+      expect(status().refused, isTrue);
+      expect(status().lastError, 'user belum terhubung ke employee');
+      expect(pendingSyncBlocker(status()), isNull);
+    },
+  );
+
+  test('nothing is sent while signed out; signing in syncs again', () async {
+    outbox.pending = 1;
+    final container = await startController();
+    addTearDown(container.dispose);
+    await pumpEventQueue();
+    final auth =
+        container.read(authControllerProvider.notifier) as _FakeAuthController;
+    final calls = engine.calls;
+
+    auth.signOut();
+    await pumpEventQueue();
+    await controllerOf(container).nudge();
+    expect(engine.calls, calls);
+
+    auth.signIn();
+    await pumpEventQueue();
+    expect(engine.calls, calls + 1);
+  });
+
+  testWidgets('signing out mid-round sends nothing more', (tester) async {
+    final round = Completer<SyncRoundResult>();
+    engine.onRun = (_) => round.future;
+    outbox
+      ..pending = 3
+      ..otherStores = 1
+      ..otherStoreIds = [9];
+    final container = await startController();
+    await tester.pump();
+    expect(engine.stores, [_storeId]);
+    expect(engine.lastKeepGoing!(), isTrue);
+
+    final auth =
+        container.read(authControllerProvider.notifier) as _FakeAuthController;
+    auth.signOut();
+    await tester.pump();
+    // The engine stops before its next batch.
+    expect(engine.lastKeepGoing!(), isFalse);
+
+    round.complete(_delivered());
+    await tester.pump();
+    await tester.pump(const Duration(minutes: 6));
+
+    // No other store, no follow-up round, no timer.
+    expect(engine.stores, [_storeId]);
+    container.dispose();
+  });
+
+  test('another account does not inherit a refusal', () async {
+    outbox.pending = 2;
+    final container = await startController();
+    addTearDown(container.dispose);
+    final auth =
+        container.read(authControllerProvider.notifier) as _FakeAuthController;
+    engine.onRun = (_) async => const SyncRoundResult(
+      failureMessage: 'user belum terhubung ke employee',
+      failureStatus: 422,
+    );
+    await controllerOf(container).nudge();
+    expect(container.read(syncControllerProvider).refused, isTrue);
+
+    engine.onRun = (_) async => const SyncRoundResult();
+    auth.signOut();
+    auth.signIn(userId: 2);
+    await pumpEventQueue();
+
+    final status = container.read(syncControllerProvider);
+    expect(status.refused, isFalse);
+    expect(status.lastError, isNull);
+    expect(pendingSyncBlocker(status), isNotNull);
+  });
+
+  testWidgets('closing reports the queue as it is after the sync attempt', (
+    tester,
+  ) async {
+    final sessions = _OpenSession();
+    final container = await startController(sessions: sessions);
+    addTearDown(container.dispose);
+    container.listen(currentCashierSessionProvider, (_, _) {});
+    await container.read(currentCashierSessionProvider.future);
+    outbox
+      ..pending = 2
+      ..otherStoreIds = [9];
+    final otherStore = Completer<SyncRoundResult>();
+    engine.onRun = (_) {
+      if (engine.stores.last != _storeId) return otherStore.future;
+      outbox.pending = 0;
+      return Future.value(_delivered(sent: 2));
+    };
+
+    final closing = container
+        .read(currentCashierSessionProvider.notifier)
+        .closeSession(closingCash: 500000);
+    // The other store is still sending when the 10 s budget runs out.
+    await tester.pump(const Duration(seconds: 11));
+    final outcome = await closing;
+
+    expect(sessions.closedId, 7);
+    expect(outcome.unsent, 0);
+  });
+
+  test('only a 4xx answer to the whole request counts as refused', () async {
+    outbox.pending = 1;
+    final container = await startController();
+    addTearDown(container.dispose);
+    final controller = controllerOf(container);
+
+    for (final result in [
+      _networkFailure,
+      const SyncRoundResult(
+        unauthorized: true,
+        failureMessage: 'Sesi login tidak valid. Silakan login ulang.',
+        failureStatus: 401,
+      ),
+      const SyncRoundResult(failureMessage: 'Timeout', failureStatus: 408),
+      const SyncRoundResult(
+        networkFailed: true,
+        failureMessage: 'Terlalu banyak permintaan.',
+        failureStatus: 429,
+      ),
+    ]) {
+      engine.onRun = (_) async => result;
+      await controller.nudge();
+      expect(
+        container.read(syncControllerProvider).refused,
+        isFalse,
+        reason: '${result.failureStatus}',
+      );
+    }
   });
 
   test('retry backoff grows to five minutes', () {
@@ -850,6 +1179,10 @@ void main() {
 
     expect((await controller.attention()).map((e) => e.id), [7, 8]);
 
+    // Coba Lagi and Abaikan wait for the running round.
+    round.complete(_delivered());
+    await pumpEventQueue();
+
     await controller.retry(7);
     expect(outbox.retried, [7]);
     expect(status().pending, 4);
@@ -858,8 +1191,5 @@ void main() {
     await controller.ignore(8);
     expect(outbox.ignored, [8]);
     expect(status().failed, 0);
-
-    round.complete(_delivered());
-    await pumpEventQueue();
   });
 }

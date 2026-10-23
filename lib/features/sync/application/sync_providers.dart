@@ -55,6 +55,13 @@ int _storeIdOf(AsyncValue<AuthState> auth) {
   );
 }
 
+/// The signed-in account and its active store; the user is null when
+/// nobody is signed in.
+({int? userId, int storeId}) _accountOf(AsyncValue<AuthState> auth) {
+  final user = auth.value?.isAuthenticated == true ? auth.value?.user : null;
+  return (userId: user?.id, storeId: _storeIdOf(auth));
+}
+
 /// Decides when sync rounds run, keeps at most one running at a time, and
 /// exposes the queue and network state of the active store.
 ///
@@ -79,8 +86,10 @@ class SyncController extends Notifier<SyncStatus> {
   @override
   SyncStatus build() {
     ref.onDispose(_cancelTimer);
-    ref.listen(authControllerProvider.select(_storeIdOf), (previous, next) {
-      if (previous != next) unawaited(_syncIfPending());
+    ref.listen(authControllerProvider.select(_accountOf), (previous, next) {
+      if (previous == next) return;
+      if (previous?.userId != next.userId) _forgetAccount();
+      unawaited(_syncIfPending());
     });
     unawaited(_syncIfPending());
     return const SyncStatus();
@@ -107,7 +116,9 @@ class SyncController extends Notifier<SyncStatus> {
     return outcome;
   }
 
+  /// Waits for a running round first, like [ignore].
   Future<void> retry(int entryId) async {
+    await _roundsFinished();
     await ref.read(outboxRepositoryProvider).retry(entryId);
     _localDataChanged();
     await _loadCounts();
@@ -115,12 +126,19 @@ class SyncController extends Notifier<SyncStatus> {
   }
 
   /// Ignoring an entry can release a session close that waited for it.
+  ///
+  /// A stuck entry is still sent, so a running round may be sending it: the
+  /// entry is only changed once that round has applied its results.
   Future<void> ignore(int entryId) async {
+    await _roundsFinished();
     await ref.read(outboxRepositoryProvider).ignore(entryId);
     _localDataChanged();
     await _loadCounts();
     unawaited(_startOrJoinRound());
   }
+
+  /// Reads the active store's queue counts into the state again.
+  Future<void> refreshCounts() => _loadCounts();
 
   /// Entries that need the cashier's attention (rejected or stuck), for the
   /// active store.
@@ -132,6 +150,22 @@ class SyncController extends Notifier<SyncStatus> {
 
   int get _storeId => _storeIdOf(ref.read(authControllerProvider));
 
+  bool get _signedIn =>
+      _accountOf(ref.read(authControllerProvider)).userId != null;
+
+  /// For a round in progress: stop sending once the cashier signed out.
+  bool _stillSignedIn() => ref.mounted && _signedIn;
+
+  /// What the last rounds learned belongs to the account that ran them, so
+  /// another account starts clean. Nothing is sent while nobody is signed in.
+  void _forgetAccount() {
+    _cancelTimer();
+    _consecutiveFailures = 0;
+    if (ref.mounted) {
+      state = state.copyWith(refused: false, clearLastError: true);
+    }
+  }
+
   DateTime _now() => ref.read(clockProvider)();
 
   Future<void> _syncIfPending() async {
@@ -139,8 +173,10 @@ class SyncController extends Notifier<SyncStatus> {
     if (counts != null && _queued(counts) > 0) await _startOrJoinRound();
   }
 
-  /// Everything still to send. Stuck entries are sent too.
-  int _queued(SyncCounts counts) => counts.pending + counts.stuck;
+  /// Everything still to send, other stores included. Stuck entries are
+  /// sent too.
+  int _queued(SyncCounts counts) =>
+      counts.pending + counts.stuck + counts.otherStores;
 
   Future<void> _pingThenSync({
     required void Function(PingOutcome outcome) onReachable,
@@ -162,6 +198,13 @@ class SyncController extends Notifier<SyncStatus> {
     await _trigger(serverReached: true);
   }
 
+  /// Completes when no round is running.
+  Future<void> _roundsFinished() async {
+    while (_rounds != null) {
+      await _rounds;
+    }
+  }
+
   Future<void> _trigger({bool serverReached = false}) {
     unawaited(_loadCounts());
     return _startOrJoinRound(serverReached: serverReached);
@@ -170,12 +213,13 @@ class SyncController extends Notifier<SyncStatus> {
   /// Joining callers wait for the follow-up round their trigger causes.
   Future<void> _startOrJoinRound({bool serverReached = false}) {
     final running = _rounds;
+    // Nothing new starts while nobody is signed in.
+    if (!ref.mounted || !_signedIn) return running ?? Future.value();
     if (running != null) {
       _triggeredDuringRound = true;
       _serverReachedDuringRound |= serverReached;
       return running;
     }
-    if (!ref.mounted) return Future.value();
     return _rounds = _runRounds(ignoreBackoff: serverReached);
   }
 
@@ -196,6 +240,7 @@ class SyncController extends Notifier<SyncStatus> {
         final round = await _runRound(ignoreBackoff: ignore);
         again =
             ref.mounted &&
+            _signedIn &&
             _triggeredDuringRound &&
             round.pending > 0 &&
             (!round.failed || _serverReachedDuringRound);
@@ -216,13 +261,26 @@ class SyncController extends Notifier<SyncStatus> {
     try {
       result = await ref
           .read(syncEngineProvider)
-          .run(storeId: _storeId, ignoreBackoff: ignoreBackoff);
+          .run(
+            storeId: _storeId,
+            ignoreBackoff: ignoreBackoff,
+            keepGoing: _stillSignedIn,
+          );
     } catch (error) {
       AppLogger.error('SYNC', 'putaran sinkron gagal', error);
+    }
+    if (result != null &&
+        !result.networkFailed &&
+        !result.unauthorized &&
+        _stillSignedIn()) {
+      await _sendOtherStores(ignoreBackoff: ignoreBackoff);
     }
     if (!ref.mounted) return (failed: true, pending: 0);
 
     final failed = result == null || result.failureMessage != null;
+    // A round with nothing to send cannot tell whether the server still
+    // refuses this account, so a refusal and its reason stand.
+    final keepRefusal = !failed && result.sent == 0 && state.refused;
     final applied = result != null && result.ok + result.rejected > 0;
     _consecutiveFailures = failed ? _consecutiveFailures + 1 : 0;
     if (result != null && !result.networkFailed) await _purgeOldSessions();
@@ -235,14 +293,52 @@ class SyncController extends Notifier<SyncStatus> {
       lastLatency: result?.latency,
       lastSyncedAt: result != null && result.sent > 0 ? _now() : null,
       lastError: failed ? result?.failureMessage ?? _localFailure : null,
-      clearLastError: !failed,
+      clearLastError: !failed && !keepRefusal,
+      refused: keepRefusal ? null : _refused(result),
       dataVersion: applied ? state.dataVersion + 1 : null,
     );
     final pending = counts == null
-        ? state.pending + state.stuck
+        ? state.pending + state.stuck + state.otherStores
         : _queued(counts);
     _scheduleNextRound(pending: pending, failed: failed);
     return (failed: failed, pending: pending);
+  }
+
+  /// Sends what other stores still have queued, e.g. from before the
+  /// account's store changed. The status describes the active store, so
+  /// their outcome only shows in the counts.
+  Future<void> _sendOtherStores({required bool ignoreBackoff}) async {
+    try {
+      final others = await ref
+          .read(outboxRepositoryProvider)
+          .otherStoresToSend(storeId: _storeId);
+      for (final storeId in others) {
+        if (!_stillSignedIn()) return;
+        final result = await ref
+            .read(syncEngineProvider)
+            .run(
+              storeId: storeId,
+              ignoreBackoff: ignoreBackoff,
+              keepGoing: _stillSignedIn,
+            );
+        if (result.networkFailed || result.unauthorized) return;
+      }
+    } catch (error) {
+      AppLogger.error('SYNC', 'gagal mengirim antrian toko lain', error);
+    }
+  }
+
+  /// The server answered the whole request with a 4xx other than 401, 408
+  /// and 429: it refuses this account's data, e.g. an account without an
+  /// employee.
+  bool _refused(SyncRoundResult? result) {
+    final status = result?.failureStatus;
+    return status != null &&
+        status >= 400 &&
+        status < 500 &&
+        status != 401 &&
+        status != 408 &&
+        status != 429;
   }
 
   /// A round that sent nothing, or was refused for the login, says nothing
@@ -271,7 +367,7 @@ class SyncController extends Notifier<SyncStatus> {
 
   void _scheduleNextRound({required int pending, required bool failed}) {
     _cancelTimer();
-    if (pending == 0) return;
+    if (pending == 0 || !_signedIn) return;
     final delay = failed ? retryBackoff(_consecutiveFailures) : _pollInterval;
     _timer = Timer(delay, () => unawaited(nudge()));
   }
@@ -294,6 +390,7 @@ class SyncController extends Notifier<SyncStatus> {
           pending: counts.pending,
           failed: counts.failed,
           stuck: counts.stuck,
+          otherStores: counts.otherStores,
           pendingByType: counts.pendingByType,
         );
       }

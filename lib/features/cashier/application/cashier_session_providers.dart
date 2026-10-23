@@ -124,19 +124,23 @@ class CurrentCashierSessionController extends AsyncNotifier<CashierSession?> {
         .watch(authControllerProvider)
         .when(data: (auth) => auth, error: (_, _) => null, loading: () => null);
     final user = auth?.user;
-    if (user == null) {
-      AppLogger.info('SESSION', 'skip current session check: user is null');
+    final employeeId = user?.employeeId;
+    if (user == null || employeeId == null) {
+      AppLogger.info(
+        'SESSION',
+        'skip current session check: no user or employee',
+      );
       return null;
     }
 
     final storeId = user.currentStoreId ?? 1;
     AppLogger.info(
       'SESSION',
-      'checking current session storeId=$storeId employeeId=${user.employeeId}',
+      'checking current session storeId=$storeId employeeId=$employeeId',
     );
     final session = await ref
         .watch(cashierSessionRepositoryProvider)
-        .getCurrentSession(storeId: storeId);
+        .getCurrentSession(storeId: storeId, employeeId: employeeId);
     AppLogger.info(
       'SESSION',
       session == null
@@ -217,6 +221,9 @@ class CurrentCashierSessionController extends AsyncNotifier<CashierSession?> {
     try {
       final sync = ref.read(syncControllerProvider.notifier);
       await sync.syncNow(timeout: _closeSyncTimeout);
+      // When the budget ran out mid-round, the counts in the status are from
+      // before the round.
+      await sync.refreshCounts();
       final status = ref.read(syncControllerProvider);
       final outcome = CashierCloseOutcome(
         unsent: status.pending,

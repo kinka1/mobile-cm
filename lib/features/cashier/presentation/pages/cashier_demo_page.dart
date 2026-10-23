@@ -140,18 +140,24 @@ class _CashierDemoPageState extends ConsumerState<CashierDemoPage>
       );
       return;
     }
-    final blocker = pendingSyncBlocker(ref.read(syncControllerProvider));
+    final syncStatus = ref.read(syncControllerProvider);
+    final blocker = pendingSyncBlocker(syncStatus);
     if (blocker != null) {
       ScaffoldMessenger.of(
         context,
       ).showSnackBar(SnackBar(content: Text(blocker)));
       return;
     }
+    final notice = refusedSyncNotice(syncStatus);
+    final messenger = ScaffoldMessenger.of(context);
     try {
       await ref.read(authControllerProvider.notifier).logout();
     } catch (error) {
       // The cashier is signed out locally anyway; only the server call failed.
       AppLogger.error('AUTH', 'logout request failed', error);
+    }
+    if (notice != null) {
+      messenger.showSnackBar(SnackBar(content: Text(notice)));
     }
   }
 
@@ -174,16 +180,27 @@ class _CashierDemoPageState extends ConsumerState<CashierDemoPage>
 
   @override
   Widget build(BuildContext context) {
+    ref.listen(offlineReadinessProvider, (_, next) {
+      final cartsFailure = next.isLoading ? null : next.value?.cartsFailure;
+      if (cartsFailure == null) return;
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(cartsFailure)));
+    });
     final readiness = ref.watch(offlineReadinessProvider);
     if (readiness.isLoading) {
       return const Scaffold(
         body: Center(child: CircularProgressIndicator(color: AppColors.red)),
       );
     }
-    if (readiness.value != BootstrapStatus.ready) {
+    final result = readiness.value;
+    if (result == null || !result.isReady) {
       return Scaffold(
         body: _OfflineSetupCard(
+          failure: result?.failure,
           onRetry: () => ref.invalidate(offlineReadinessProvider),
+          onSwitchStore: _openStoreSelector,
+          onLogout: _logout,
         ),
       );
     }
@@ -271,12 +288,20 @@ class _CashierDemoPageState extends ConsumerState<CashierDemoPage>
   }
 }
 
-/// Shown on the first run of a store when the setup could not reach the
-/// server.
+/// Shown on the first run of a store when the setup failed, with why it
+/// failed and a way out to another store or the login page.
 class _OfflineSetupCard extends StatelessWidget {
-  const _OfflineSetupCard({required this.onRetry});
+  const _OfflineSetupCard({
+    required this.failure,
+    required this.onRetry,
+    required this.onSwitchStore,
+    required this.onLogout,
+  });
 
+  final String? failure;
   final VoidCallback onRetry;
+  final VoidCallback onSwitchStore;
+  final VoidCallback onLogout;
 
   @override
   Widget build(BuildContext context) {
@@ -302,6 +327,17 @@ class _OfflineSetupCard extends StatelessWidget {
                   'Butuh koneksi internet sekali untuk menyiapkan menu dan sesi kasir di tablet ini.',
                   style: TextStyle(color: AppColors.muted, fontSize: 14),
                 ),
+                if (failure case final failure?) ...[
+                  const SizedBox(height: 12),
+                  Text(
+                    failure,
+                    style: const TextStyle(
+                      color: AppColors.red,
+                      fontSize: 14,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ],
                 const SizedBox(height: 20),
                 FilledButton(
                   onPressed: onRetry,
@@ -314,11 +350,50 @@ class _OfflineSetupCard extends StatelessWidget {
                   ),
                   child: const Text('Coba Lagi'),
                 ),
+                const SizedBox(height: 12),
+                Row(
+                  children: [
+                    Expanded(
+                      child: _SetupSecondaryButton(
+                        label: 'Ganti Store',
+                        onPressed: onSwitchStore,
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: _SetupSecondaryButton(
+                        label: 'Keluar',
+                        onPressed: onLogout,
+                      ),
+                    ),
+                  ],
+                ),
               ],
             ),
           ),
         ),
       ),
+    );
+  }
+}
+
+class _SetupSecondaryButton extends StatelessWidget {
+  const _SetupSecondaryButton({required this.label, required this.onPressed});
+
+  final String label;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    return OutlinedButton(
+      onPressed: onPressed,
+      style: OutlinedButton.styleFrom(
+        foregroundColor: AppColors.ink,
+        side: const BorderSide(color: AppColors.line),
+        padding: const EdgeInsets.all(16),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(4)),
+      ),
+      child: Text(label),
     );
   }
 }

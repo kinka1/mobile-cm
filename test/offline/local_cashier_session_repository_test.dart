@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:calon_mantoe/core/database/local_database.dart';
 import 'package:calon_mantoe/core/network/api_exception.dart';
 import 'package:calon_mantoe/features/cashier/data/local/local_cashier_session_repository.dart';
+import 'package:calon_mantoe/features/cashier/domain/entities/cashier_session.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'test_database.dart';
@@ -100,10 +101,48 @@ void main() {
     final id = await openSession();
 
     final reopened = LocalCashierSessionRepository(db, () => now);
-    final current = await reopened.getCurrentSession(storeId: 1);
+    final current = await reopened.getCurrentSession(storeId: 1, employeeId: 3);
 
     expect(current?.id, id);
     expect(current?.isOpen, isTrue);
+  });
+
+  test('the current session is the signed-in employee\'s own', () async {
+    final id = await openSession();
+
+    expect(
+      await repository.getCurrentSession(storeId: 1, employeeId: 4),
+      isNull,
+    );
+    expect(
+      (await repository.getCurrentSession(storeId: 1, employeeId: 3))?.id,
+      id,
+    );
+  });
+
+  test('another employee\'s open session does not block an import', () async {
+    await openSession();
+
+    await db.transaction(
+      (txn) => repository.importOpenSession(
+        txn,
+        const CashierSession(
+          id: 90,
+          storeId: 1,
+          employeeId: 4,
+          openingCash: 200000,
+          status: 'open',
+          openedAt: '2026-10-11T02:00:00.000Z',
+        ),
+      ),
+    );
+
+    final imported = await repository.getCurrentSession(
+      storeId: 1,
+      employeeId: 4,
+    );
+    expect(imported?.serverId, 90);
+    expect(imported?.openingCash, 200000);
   });
 
   test('cash movement into closed session is refused', () async {
@@ -204,6 +243,21 @@ void main() {
     expect(printSummary.cashMovements, hasLength(1));
     expect(printSummary.summary.expectedCash, 527000);
     expect(printSummary.summary.totalOrders, 1);
+  });
+
+  test('a long shift lists every order and cash movement', () async {
+    final id = await openSession();
+    for (var i = 0; i < 120; i++) {
+      await insertCashOrder(id, 1000 + i);
+      await repository.addCashMovement(
+        sessionId: id,
+        type: 'cash_in',
+        amount: 500,
+      );
+    }
+
+    expect(await repository.getOrders(sessionId: id), hasLength(120));
+    expect(await repository.getCashMovements(sessionId: id), hasLength(120));
   });
 
   test('sessions list is newest first and filtered by status', () async {

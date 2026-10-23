@@ -124,15 +124,16 @@ Future<void> _enqueue(
   LocalDatabase local,
   SyncEntryType type,
   String entityLocalId,
-  String sessionLocalId,
-) {
+  String sessionLocalId, {
+  int storeId = 1,
+}) {
   return local.transaction(
     (txn) => OutboxWriter.enqueue(
       txn,
       type: type,
       entityLocalId: entityLocalId,
       sessionLocalId: sessionLocalId,
-      storeId: 1,
+      storeId: storeId,
       payload: {'local_id': entityLocalId},
       now: _now,
     ),
@@ -540,12 +541,36 @@ void main() {
       expect(counts.pending, 1);
       expect(counts.stuck, 0);
       final row = (await _rows(local, 'outbox')).single;
-      expect(row['attempts'], 11);
+      expect(row['attempts'], 1);
       expect(row['last_error_code'], isNull);
       expect(row['last_error'], isNull);
     });
 
-    test('releaseForRetry uses the same backoff', () async {
+    test(
+      'one retry after a long time offline does not need attention',
+      () async {
+        await _insertSession(local, 'S1');
+        await _insertOrder(local, 'O1', 'S1');
+        await _enqueue(local, SyncEntryType.order, 'O1', 'S1');
+        for (var i = 0; i < 10; i++) {
+          final batch = await repo.nextBatch(
+            storeId: 1,
+            now: DateTime.utc(2100),
+          );
+          await repo.markInFlight(_ids(batch));
+          await repo.releaseForRetry(_ids(batch), now: _now);
+        }
+
+        // Back online, the server asks for the entry once more.
+        await sendOnce([retryOf('O1')]);
+
+        expect(await repo.attention(storeId: 1), isEmpty);
+        expect((await repo.counts(storeId: 1)).stuck, 0);
+        expect((await _rows(local, 'outbox')).single['attempts'], 1);
+      },
+    );
+
+    test('a failed request backs off without counting an attempt', () async {
       await _insertSession(local, 'S1');
       await _insertOrder(local, 'O1', 'S1');
       await _enqueue(local, SyncEntryType.order, 'O1', 'S1');
@@ -556,7 +581,7 @@ void main() {
 
       final row = (await _rows(local, 'outbox')).single;
       expect(row['state'], 'pending');
-      expect(row['attempts'], 1);
+      expect(row['attempts'], 0);
       expect(
         row['next_attempt_at'],
         _now.add(const Duration(seconds: 30)).toIso8601String(),
@@ -614,6 +639,29 @@ void main() {
         expect(attention.map((e) => e.entityLocalId), ['O2']);
       },
     );
+
+    test('counts and stores to send cover the other stores', () async {
+      await _insertSession(local, 'S1');
+      await _insertOrder(local, 'O1', 'S1');
+      await _enqueue(local, SyncEntryType.order, 'O1', 'S1');
+      // Queued before the account's store changed.
+      await _enqueue(local, SyncEntryType.order, 'O2', 'S2', storeId: 2);
+      await _enqueue(local, SyncEntryType.order, 'O3', 'S2', storeId: 2);
+      await _enqueue(local, SyncEntryType.order, 'O4', 'S3', storeId: 3);
+      final db = await local.database;
+      await db.update(
+        'outbox',
+        {'state': 'failed'},
+        where: 'entity_local_id = ?',
+        whereArgs: ['O4'],
+      );
+
+      final counts = await repo.counts(storeId: 1);
+      expect(counts.pending, 1);
+      expect(counts.otherStores, 2);
+      expect(await repo.otherStoresToSend(storeId: 1), [2]);
+      expect(await repo.otherStoresToSend(storeId: 2), [1]);
+    });
 
     test('retry resets the outbox row and the entity', () async {
       await _insertSession(local, 'S1');

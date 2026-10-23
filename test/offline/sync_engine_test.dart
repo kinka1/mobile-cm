@@ -95,6 +95,35 @@ void main() {
     expect((await outbox.counts(storeId: 1)).pending, 0);
   });
 
+  test('engine stops before the next batch once told to', () async {
+    for (var i = 0; i < 25; i++) {
+      await enqueue('e${i.toString().padLeft(2, '0')}');
+    }
+    final remote = _FakeSyncRepository((entries) => entries.map(_ok).toList());
+
+    // E.g. the cashier signed out while the first batch was on its way.
+    final result = await engineFor(
+      remote,
+    ).run(storeId: 1, keepGoing: () => remote.calls.isEmpty);
+
+    expect(remote.calls.map((c) => c.length), [20]);
+    expect(result.sent, 20);
+    expect((await outbox.counts(storeId: 1)).pending, 5);
+  });
+
+  test('engine sends nothing when told to stop from the start', () async {
+    await enqueue('a');
+    final remote = _FakeSyncRepository((entries) => entries.map(_ok).toList());
+
+    final result = await engineFor(
+      remote,
+    ).run(storeId: 1, keepGoing: () => false);
+
+    expect(remote.calls, isEmpty);
+    expect(result.sent, 0);
+    expect((await rows()).single['state'], 'pending');
+  });
+
   test('engine stops and releases the batch on network failure', () async {
     await enqueue('a');
     await enqueue('b');
@@ -112,7 +141,8 @@ void main() {
     expect(result.latency, isNull);
     final all = await rows();
     expect(all.map((r) => r['state']), ['pending', 'pending']);
-    expect(all.map((r) => r['attempts']), [1, 1]);
+    expect(all.map((r) => r['attempts']), [0, 0]);
+    expect(all.map((r) => r['next_attempt_at']), everyElement(isNotNull));
   });
 
   test('engine treats 1xx-3xx, 5xx and 429 as network failure', () async {
@@ -144,7 +174,8 @@ void main() {
     final all = await rows();
     expect(all, hasLength(1));
     expect(all.single['state'], 'pending');
-    expect(all.single['attempts'], 1);
+    expect(all.single['attempts'], 0);
+    expect(all.single['next_attempt_at'], isNotNull);
   });
 
   test('engine keeps entries pending on 4xx without network failure', () async {
@@ -161,7 +192,8 @@ void main() {
     expect(result.unauthorized, isFalse);
     final all = await rows();
     expect(all.single['state'], 'pending');
-    expect(all.single['attempts'], 1);
+    expect(all.single['attempts'], 0);
+    expect(all.single['next_attempt_at'], isNotNull);
   });
 
   test('engine treats a non-ApiException error as network failure', () async {
@@ -175,7 +207,8 @@ void main() {
     expect(result.failureStatus, isNull);
     final all = await rows();
     expect(all.single['state'], 'pending');
-    expect(all.single['attempts'], 1);
+    expect(all.single['attempts'], 0);
+    expect(all.single['next_attempt_at'], isNotNull);
   });
 
   test('engine applies per-entry results', () async {

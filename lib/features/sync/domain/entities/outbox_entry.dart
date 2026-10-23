@@ -68,8 +68,8 @@ class OutboxEntry {
   final DateTime createdAt;
 
   /// A pending entry the server keeps asking to resend. A request that
-  /// failed as a whole (offline, 5xx) clears [lastErrorCode], so being
-  /// offline never makes an entry stuck.
+  /// failed as a whole (offline, 5xx) clears [lastErrorCode] and does not
+  /// count in [attempts], so being offline never makes an entry stuck.
   bool get isStuck =>
       state == OutboxState.pending &&
       attempts >= stuckAfterAttempts &&

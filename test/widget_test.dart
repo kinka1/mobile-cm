@@ -445,10 +445,16 @@ void main() {
     expect(find.text('Masuk'), findsOneWidget);
   });
 
-  testWidgets('needsConnection shows the setup card', (tester) async {
+  testWidgets('a failed setup shows the setup card with its reason', (
+    tester,
+  ) async {
     await tester.pumpWidget(
       _testApp(
-        bootstrapper: _FakeBootstrapper([BootstrapStatus.needsConnection]),
+        bootstrapper: _FakeBootstrapper([
+          const BootstrapResult.failed(
+            'Server sedang bermasalah (kode 500). Coba lagi nanti.',
+          ),
+        ]),
       ),
     );
     await tester.pumpAndSettle();
@@ -460,16 +466,82 @@ void main() {
       ),
       findsOneWidget,
     );
+    expect(
+      find.text('Server sedang bermasalah (kode 500). Coba lagi nanti.'),
+      findsOneWidget,
+    );
     expect(find.text('Coba Lagi'), findsOneWidget);
+    expect(find.text('Ganti Store'), findsOneWidget);
+    expect(find.text('Keluar'), findsOneWidget);
     expect(find.text('Cari Produk'), findsNothing);
+  });
+
+  testWidgets('Keluar on the setup card signs out', (tester) async {
+    final authRepository = _FakeAuthRepository();
+    await tester.pumpWidget(
+      _testApp(
+        hasOpenSession: false,
+        authRepository: authRepository,
+        bootstrapper: _FakeBootstrapper([
+          const BootstrapResult.failed('Tidak dapat terhubung ke server POS.'),
+        ]),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Keluar'));
+    await tester.pumpAndSettle();
+
+    expect(authRepository.logoutCalls, 1);
+    expect(find.text('Masuk'), findsOneWidget);
+  });
+
+  testWidgets('Ganti Store on the setup card opens the store list', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      _testApp(
+        bootstrapper: _FakeBootstrapper([
+          const BootstrapResult.failed('Tidak dapat terhubung ke server POS.'),
+        ]),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Ganti Store'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Pilih Store'), findsOneWidget);
+  });
+
+  testWidgets('server carts left out of the setup are reported', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      _testApp(
+        bootstrapper: _FakeBootstrapper([
+          const BootstrapResult.ready(
+            cartsFailure:
+                'Keranjang tersimpan di server tidak dapat dimuat (kode 500).',
+          ),
+        ]),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Cari Produk'), findsOneWidget);
+    expect(
+      find.text('Keranjang tersimpan di server tidak dapat dimuat (kode 500).'),
+      findsOneWidget,
+    );
   });
 
   testWidgets('Coba Lagi runs the setup again and opens the cashier', (
     tester,
   ) async {
     final bootstrapper = _FakeBootstrapper([
-      BootstrapStatus.needsConnection,
-      BootstrapStatus.ready,
+      const BootstrapResult.failed('Tidak dapat terhubung ke server POS.'),
+      const BootstrapResult.ready(),
     ]);
     await tester.pumpWidget(_testApp(bootstrapper: bootstrapper));
     await tester.pumpAndSettle();
@@ -565,6 +637,43 @@ void main() {
       findsOneWidget,
     );
     expect(authRepository.logoutCalls, 0);
+  });
+
+  testWidgets('logout goes ahead when the server refuses this account', (
+    tester,
+  ) async {
+    final authRepository = _FakeAuthRepository();
+    await tester.pumpWidget(
+      _testApp(
+        hasOpenSession: false,
+        authRepository: authRepository,
+        syncController: _FakeSyncController(
+          status: const SyncStatus(
+            network: NetworkState.online,
+            pending: 2,
+            refused: true,
+            lastError: 'user belum terhubung ke employee',
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final scaffold = tester.firstState<ScaffoldState>(find.byType(Scaffold));
+    scaffold.openDrawer();
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Keluar'));
+    await tester.pumpAndSettle();
+
+    expect(authRepository.logoutCalls, 1);
+    expect(find.text('Masuk'), findsOneWidget);
+    expect(
+      find.text(
+        'Server menolak data dari akun ini: user belum terhubung ke employee. '
+        '2 data tetap tersimpan di tablet dan dikirim setelah kasir lain masuk.',
+      ),
+      findsOneWidget,
+    );
   });
 
   testWidgets('a failed logout request still opens the login page', (
@@ -1398,6 +1507,132 @@ void main() {
     expect(stored.changeAmount, 938);
   });
 
+  /// Puts a manual Rp10.000 item in the cart and opens the payment screen.
+  Future<void> openPaymentForTenThousand(WidgetTester tester) async {
+    tester.view.physicalSize = const Size(1200, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(_testApp());
+    await tester.pumpAndSettle();
+    await _openManualTab(tester);
+    for (final key in ['1', '0', '0', '0', '0']) {
+      await tester.tap(find.text(key).first);
+      await tester.pumpAndSettle();
+    }
+    await tester.tap(find.byIcon(Icons.add_shopping_cart_outlined));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.widgetWithText(TextFormField, 'Deskripsi'),
+      'Kopi',
+    );
+    await tester.tap(
+      find.descendant(of: find.byType(Dialog), matching: find.text('Simpan')),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Bayar'));
+    await tester.pumpAndSettle();
+  }
+
+  VoidCallback? payButtonAction(WidgetTester tester) {
+    return tester
+        .widget<FilledButton>(
+          find.ancestor(
+            of: find.text('Simpan Pembayaran Tunai'),
+            matching: find.byType(FilledButton),
+          ),
+        )
+        .onPressed;
+  }
+
+  testWidgets('a decimal percent discount keeps its decimals', (tester) async {
+    await openPaymentForTenThousand(tester);
+    await tester.tap(find.text('Persen'));
+    await tester.pumpAndSettle();
+
+    // 7.5% of Rp10.000, typed with a comma or a dot.
+    for (final input in ['7,5', '7.5']) {
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Persentase diskon'),
+        input,
+      );
+      await tester.pumpAndSettle();
+
+      expect(
+        find.text('Diskon dihitung: Rp750'),
+        findsOneWidget,
+        reason: input,
+      );
+      expect(find.text('Rp9.250'), findsWidgets, reason: input);
+    }
+  });
+
+  testWidgets('a mistyped percent blocks payment instead of becoming zero', (
+    tester,
+  ) async {
+    await openPaymentForTenThousand(tester);
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Nominal uang diterima'),
+      '20000',
+    );
+    await tester.tap(find.text('Persen'));
+    await tester.pumpAndSettle();
+
+    for (final input in ['7,,5', '7,5,0', '5.,', ',']) {
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Persentase diskon'),
+        input,
+      );
+      await tester.pumpAndSettle();
+
+      expect(
+        find.text('Format persen tidak valid. Contoh: 7,5'),
+        findsOneWidget,
+        reason: input,
+      );
+      expect(payButtonAction(tester), isNull, reason: input);
+    }
+
+    // A trailing or leading decimal mark is still a number.
+    for (final (input, discount) in [('7,', 'Rp700'), (',5', 'Rp50')]) {
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Persentase diskon'),
+        input,
+      );
+      await tester.pumpAndSettle();
+
+      expect(
+        find.text('Diskon dihitung: $discount'),
+        findsOneWidget,
+        reason: input,
+      );
+      expect(payButtonAction(tester), isNotNull, reason: input);
+    }
+  });
+
+  testWidgets('discount fields take only digits and decimal marks', (
+    tester,
+  ) async {
+    await openPaymentForTenThousand(tester);
+
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Nominal diskon'),
+      '-1.5a00',
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Diskon dihitung: Rp1.500'), findsOneWidget);
+
+    await tester.tap(find.text('Persen'));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Persentase diskon'),
+      '-5%',
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Diskon dihitung: Rp500'), findsOneWidget);
+  });
+
   testWidgets('dine-in checkout sends table label and customer name', (
     tester,
   ) async {
@@ -1592,6 +1827,51 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('-Rp150.000'), findsOneWidget);
+  });
+
+  ProviderContainer cartContainer() {
+    final container = ProviderContainer(
+      overrides: [
+        authControllerProvider.overrideWith(
+          () => _FakeAuthController(authenticated: true),
+        ),
+        cartRepositoryProvider.overrideWith((ref) => _FakeCartRepository()),
+        syncControllerProvider.overrideWith(_FakeSyncController.new),
+      ],
+    );
+    addTearDown(container.dispose);
+    return container;
+  }
+
+  test('reloading the carts keeps the order being built', () async {
+    final container = cartContainer();
+    await container.read(authControllerProvider.future);
+    final controller = container.read(cartControllerProvider.notifier);
+    await controller.load();
+    await controller.addProduct(_fakeProducts.first);
+
+    // Opening Keranjang or pulling to refresh reloads the carts.
+    await controller.load(force: true);
+
+    final cart = container.read(cartControllerProvider);
+    expect(cart.items, hasLength(1));
+    expect(cart.selectedCartId, isNull);
+  });
+
+  test('reloading keeps the selected cart and its unsaved changes', () async {
+    final container = cartContainer();
+    await container.read(authControllerProvider.future);
+    final controller = container.read(cartControllerProvider.notifier);
+    await controller.createCart('Meja 4');
+    final selected = container.read(cartControllerProvider).selectedCartId;
+    await controller.addProduct(_fakeProducts.first);
+
+    await controller.load(force: true);
+
+    final cart = container.read(cartControllerProvider);
+    expect(cart.selectedCartId, selected);
+    expect(cart.items, hasLength(1));
+    expect(cart.carts.map((c) => c.name), ['Meja 4']);
   });
 
   test('paying a saved cart clears the selection and active items', () async {
@@ -2301,6 +2581,61 @@ void main() {
     );
     expect(
       find.descendant(of: find.byType(Dialog), matching: find.text('2')),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('the indicator shows data of other stores as waiting', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1200, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(
+      _testApp(
+        syncController: _FakeSyncController(
+          status: const SyncStatus(
+            network: NetworkState.online,
+            otherStores: 4,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byIcon(Icons.receipt_long_outlined).first);
+    await tester.pumpAndSettle();
+
+    expect(find.text('Online · 4 menunggu'), findsOneWidget);
+    expect(find.byIcon(Icons.cloud_upload_outlined), findsOneWidget);
+    expect(find.byIcon(Icons.cloud_done_outlined), findsNothing);
+  });
+
+  testWidgets('sync panel counts what other stores still have to send', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1200, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(
+      _testApp(
+        syncController: _FakeSyncController(
+          status: const SyncStatus(
+            network: NetworkState.online,
+            otherStores: 4,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await _openSyncPanel(tester, 'Online · 4 menunggu');
+
+    expect(find.text('Data toko lain'), findsOneWidget);
+    expect(
+      find.descendant(of: find.byType(Dialog), matching: find.text('4')),
       findsOneWidget,
     );
   });
@@ -3020,12 +3355,15 @@ class _FakeCashierSessionRepository implements CashierSessionRepository {
   String? lastCashMovementDescription;
 
   @override
-  Future<CashierSession?> getCurrentSession({required int storeId}) async {
+  Future<CashierSession?> getCurrentSession({
+    required int storeId,
+    required int employeeId,
+  }) async {
     if (!hasOpenSession) return null;
     return CashierSession(
       id: 7,
       storeId: storeId,
-      employeeId: 3,
+      employeeId: employeeId,
       openingCash: 500000,
       status: 'open',
       openedAt: '2026-07-29T09:00:00.000000Z',
@@ -3078,7 +3416,7 @@ class _FakeCashierSessionRepository implements CashierSessionRepository {
   Future<CashierSessionPrintSummary> getPrintSummary({
     required int sessionId,
   }) async {
-    final session = await getCurrentSession(storeId: 1);
+    final session = await getCurrentSession(storeId: 1, employeeId: 3);
     return CashierSessionPrintSummary(
       session:
           session ??
@@ -3099,10 +3437,7 @@ class _FakeCashierSessionRepository implements CashierSessionRepository {
   }
 
   @override
-  Future<List<PosOrder>> getOrders({
-    required int sessionId,
-    int perPage = 100,
-  }) async {
+  Future<List<PosOrder>> getOrders({required int sessionId}) async {
     return _fakeOrders;
   }
 
@@ -3121,10 +3456,7 @@ class _FakeCashierSessionRepository implements CashierSessionRepository {
   }
 
   @override
-  Future<List<CashMovement>> getCashMovements({
-    required int sessionId,
-    int perPage = 100,
-  }) async {
+  Future<List<CashMovement>> getCashMovements({required int sessionId}) async {
     return cashMovements ??
         const [
           CashMovement(
@@ -3713,22 +4045,24 @@ class _FakeSyncController extends SyncController {
 }
 
 class _FakeBootstrapper implements OfflineBootstrapper {
-  _FakeBootstrapper([List<BootstrapStatus> results = const []])
+  _FakeBootstrapper([List<BootstrapResult> results = const []])
     : _results = [...results];
 
-  final List<BootstrapStatus> _results;
+  final List<BootstrapResult> _results;
   int calls = 0;
 
   @override
   Future<bool> isReady(int storeId) async => true;
 
   @override
-  Future<BootstrapStatus> ensureReady({
+  Future<BootstrapResult> ensureReady({
     required int storeId,
     required int employeeId,
   }) async {
     calls++;
-    return _results.isEmpty ? BootstrapStatus.ready : _results.removeAt(0);
+    return _results.isEmpty
+        ? const BootstrapResult.ready()
+        : _results.removeAt(0);
   }
 
   @override

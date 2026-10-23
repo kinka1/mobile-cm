@@ -44,9 +44,11 @@ These must keep holding after any change. Most are enforced by the backend too; 
 
 1. The user must be logged in and have an `employee_id`. All POS data is scoped to `auth.user.currentStoreId` (providers fall back to `1` when it is unknown).
 2. Switching store resets the local cart and menu filter and refreshes every store-scoped provider.
-3. Checkout needs an open cashier session for the store. One employee can have only one `open` session per store. Without a session, **Bayar** sends the cashier to Rekap Kas. Logout is blocked while a session is open.
+3. Checkout needs an open cashier session for the store. One employee can have only one `open` session per store. The active session is always the signed-in employee's own; on a shared tablet another employee's open session is never used. Without a session, **Bayar** sends the cashier to Rekap Kas. Logout is blocked while a session is open.
    - Closing the cashier first tries to sync for 10 s, then warns with "{n} data belum terkirim. Data akan dikirim otomatis saat jaringan tersedia." and closes locally. When nothing is unsent but entries need attention, it says "Kasir berhasil ditutup. {n} data perlu perhatian di menu Sinkronisasi.".
    - Logout and store switch are refused while data is queued or needs attention (pending, rejected or stuck; `pendingSyncBlocker`), with "Masih ada {n} data belum terkirim. Sinkronkan dulu.".
+   - Exception: when the server refused the last sync request as a whole for this account (a 4xx other than 401, 408 and 429, e.g. an account without an employee), leaving is allowed. After logout the cashier is told the data stays on the tablet (`refusedSyncNotice`).
+   - Data other stores still have to send does not block leaving; every sync round sends it too.
    - Store switch needs the network (it calls the backend), with "Ganti toko butuh koneksi internet.".
    - Ignoring a rejected `session_open` also ignores that session's queued data. The session then takes no new orders or cash movements ("Sesi kasir ini tidak disinkronkan. Tutup kasir lalu buka kasir baru."), and closing it stays local: no `session_close` is queued.
 4. **Payment methods:** `cash`, `transfer` and `qris`. Transfer and QRIS are only *recorded*: the cashier confirms the payment outside the app. There is no gateway, no webhook and no QR generation. `amount_paid` is sent only for cash, must be ≥ the total, and change = paid − total.
@@ -59,10 +61,13 @@ These must keep holding after any change. Most are enforced by the backend too; 
 7. **Money and time:**
    - Rupiah amounts display as whole numbers: `Rp1.500.000`, with negatives as `-Rp150.000`.
    - Order totals are whole rupiah from `OrderTotals`, computed exactly as the backend checks them: rounded unit prices and modifier deltas, the discount rounded before it is clamped, total = subtotal − discount, change = paid − total. The payment screen shows these values, so the screen, the stored order and the server agree.
+   - A percent discount may have decimals, typed with a comma or a dot ("7,5" is 7.5 %). It is turned into a whole-rupiah `discount` before the order is saved; the server never receives a percentage.
+   - Discount fields accept only digits, dots and commas. A percent that is not one number (e.g. "7,,5") shows "Format persen tidak valid. Contoh: 7,5" and blocks payment, as does a percent above 100.
    - Times display in WIB (UTC+7).
 8. **HTTP 401 on a request that carried a token:** clear the token, return to the login page, and show "Sesi login tidak valid. Silakan login ulang.". A failed login keeps the backend's message. The local database and outbox are kept; queued data is sent after the next login.
+   - At startup, `/me` answered with any other 4xx (not 408 or 429) also clears the token. No answer, a 5xx, 408 or 429 opens the app offline with the cached user.
 9. Receipts print only on explicit user action, never automatically.
-10. Saved (table) carts exist only on the device. They are never sent to the backend; only the checked-out order is synced.
+10. Saved (table) carts exist only on the device. They are never sent to the backend; only the checked-out order is synced. Reloading the carts (opening Keranjang, pull to refresh) keeps the order being built and its selected cart; only a store switch clears it.
 
 ## 4. Architecture
 
@@ -95,11 +100,14 @@ Each feature under `lib/features/<feature>/` (`auth`, `cashier`, `products`, `st
 - Local-first repositories (`cashier/data/local/`: `LocalOrderRepository`, `LocalCashierSessionRepository`, `LocalCartRepository`, `CachedMenuRepository`) read and write SQLite. Each write that must reach the backend also adds an outbox entry in the same transaction. Money is stored as INTEGER rupiah and times as ISO-8601 UTC.
 - `lib/features/sync/` owns the outbox:
   - `SyncEngine` sends the oldest entries first in batches of at most 20 to `POST /pos/sync` and applies the per-entry results (`ok`, `rejected`, `retry`).
-  - A `retry` result keeps its reason (`last_error_code`/`last_error`; `missing_result` or `unknown_status` when the response lacks one). A pending entry the server has asked to resend 8 times in a row is *stuck*: it is still sent, but counts as "perlu perhatian" with Coba Lagi and Abaikan, like a rejected entry. A request that fails as a whole (offline, 5xx) clears the reason, so being offline never makes an entry stuck.
-  - `SyncController` runs rounds single-flight. Triggers: a write (`nudge`), app resume, a store change, a 30 s poll while data is queued, and Cek & Sinkronkan. It exposes the queue counts and the network state (online, slow from 3 s, offline). After a failed round it retries after 30 s, 1 m, 2 m, then 5 m. Its `dataVersion` grows whenever sync changed local data; the cashier order, session and cash-movement providers watch it (`watchSyncedData`), so views and reprints show final numbers after a sync.
+  - A `retry` result keeps its reason (`last_error_code`/`last_error`; `missing_result` or `unknown_status` when the response lacks one). A pending entry the server has asked to resend 8 times in a row is *stuck*: it is still sent, but counts as "perlu perhatian" with Coba Lagi and Abaikan, like a rejected entry. A request that fails as a whole (offline, 5xx) clears the reason and does not count as an attempt, so being offline never makes an entry stuck. Coba Lagi and Abaikan wait for a running round to finish, since it may be sending that entry.
+  - `SyncController` runs rounds single-flight. Triggers: a write (`nudge`), app resume, a store change, a 30 s poll while data is queued, and Cek & Sinkronkan. Each round sends the active store first, then what other stores still have queued (for example from before the account's store changed), unless the network failed. Nothing new starts while nobody is signed in: a round stops before its next batch, and before other stores, once the cashier signs out. Another account starts with a clean status. It exposes the queue counts (other stores as `otherStores`) and the network state (online, slow from 3 s, offline). A round with nothing to send keeps a refusal (`refused`) and its reason. After a failed round it retries after 30 s, 1 m, 2 m, then 5 m. Its `dataVersion` grows whenever sync changed local data; the cashier order, session and cash-movement providers refresh on it (`watchSyncedData`), so views and reprints show final numbers after a sync. They keep their value while they read again, so views do not flash a spinner and Tutup Kasir still finds the session.
   - After any round that did not fail on the network it purges synced sessions that are closed and older than 7 days. `pending` and `failed` entries are never purged.
   - `SyncStatusIndicator` and `SyncPanel` show the state in the UI.
 - `OfflineBootstrapper` prepares each store on first use: one online pass fills the menu cache and imports the open cashier session and table carts. Until then the store needs the network.
+  - When the server answers the cart request with a lasting error (500, or a 4xx other than 408 and 429), the store is prepared without those carts and the cashier is told. With no answer, or a passing error (408, 429, 502, 503, 504), the setup fails, so the next try still imports them.
+  - A store that is already prepared opens with its cached menu and downloads the menu again in the background (`MenuRefreshController.refreshQuietly`), which reloads the menu views.
+  - A failed setup shows why on the "Siapkan mode offline" card, with Coba Lagi, Ganti Store and Keluar.
 
 **Auth**
 - `AuthController` validates the stored token against `/me` on startup.

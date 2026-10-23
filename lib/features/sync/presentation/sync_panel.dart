@@ -181,6 +181,8 @@ class _SyncPanelState extends ConsumerState<_SyncPanel> {
             count: status.pendingByType[SyncEntryType.cashMovement] ?? 0,
           ),
           _CountRow(label: 'Sesi kasir', count: _sessionCount(status)),
+          if (status.otherStores > 0)
+            _CountRow(label: 'Data toko lain', count: status.otherStores),
           if (_attention.isNotEmpty) ...[
             const SizedBox(height: 22),
             const Text('Perlu perhatian', style: _heading),

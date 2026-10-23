@@ -106,9 +106,13 @@ class CartController extends Notifier<CartState> {
   @override
   CartState build() => const CartState.empty();
 
+  /// Loads the saved carts of the current store. Reloading the same store
+  /// (opening Keranjang, pull to refresh) keeps the order being built, and
+  /// its cart while that cart still exists.
   Future<void> load({bool force = false}) async {
     final storeId = _storeId;
     if (!force && _loadedStoreId == storeId) return;
+    final sameStore = _loadedStoreId == storeId;
     state = state.copyWith(isLoading: true);
     final List<PosCart> carts;
     try {
@@ -119,11 +123,13 @@ class CartController extends Notifier<CartState> {
       rethrow;
     }
     _loadedStoreId = storeId;
-    _deletedItemIds.clear();
+    final selectedId = state.selectedCartId;
+    final keepsCart = sameStore && carts.any((cart) => cart.id == selectedId);
+    if (!keepsCart) _deletedItemIds.clear();
     state = state.copyWith(
       carts: carts,
-      clearSelectedCart: true,
-      items: const [],
+      clearSelectedCart: !keepsCart,
+      items: sameStore ? null : const [],
       isLoading: false,
     );
   }

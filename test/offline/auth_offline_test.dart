@@ -203,6 +203,42 @@ void main() {
     expect(tokens.token, isNull);
   });
 
+  test('a refused /me at startup clears the token', () async {
+    for (final status in [403, 404, 422]) {
+      final tokens = _MemoryTokenStorage('stored-token');
+      final container = _container(
+        tokens: tokens,
+        repository: _FakeAuthRepository(
+          meError: ApiException('Akun nonaktif.', statusCode: status),
+          cached: _cashier,
+        ),
+      );
+
+      final auth = await container.read(authControllerProvider.future);
+
+      expect(auth.isAuthenticated, isFalse, reason: '$status');
+      expect(tokens.token, isNull, reason: '$status');
+    }
+  });
+
+  test('a server error at startup opens with the cached user', () async {
+    for (final status in [500, 503, 408, 429]) {
+      final tokens = _MemoryTokenStorage('stored-token');
+      final container = _container(
+        tokens: tokens,
+        repository: _FakeAuthRepository(
+          meError: ApiException('Server sibuk.', statusCode: status),
+          cached: _cashier,
+        ),
+      );
+
+      final auth = await container.read(authControllerProvider.future);
+
+      expect(auth.isAuthenticated, isTrue, reason: '$status');
+      expect(tokens.token, 'stored-token', reason: '$status');
+    }
+  });
+
   test(
     'switchStore maps a status-less failure to the offline message',
     () async {

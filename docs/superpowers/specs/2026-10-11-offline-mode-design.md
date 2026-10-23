@@ -135,7 +135,7 @@ Keranjang aktif yang belum disimpan tetap di memori seperti sekarang. Isinya hil
 
 ### Masuk aplikasi
 - Login pertama kali butuh jaringan. Setelah login, data user disimpan di `kv`.
-- `AuthController.build`: kalau `/me` gagal karena jaringan, aplikasi memakai user tersimpan dan **tidak** menghapus token. Token hanya dihapus pada 401.
+- `AuthController.build`: kalau `/me` gagal karena jaringan, aplikasi memakai user tersimpan dan **tidak** menghapus token. Token dihapus pada 401, atau bila server menolak `/me` dengan 4xx lain (selain 408 dan 429).
 - Ganti toko butuh jaringan, dan ditolak bila masih ada antrian.
 
 ### Buka kasir
@@ -202,7 +202,7 @@ Hanya satu putaran sinkron yang berjalan dalam satu waktu.
 | `ok` (termasuk `duplicate: true`) | Hapus baris outbox; isi `server_id`, `order_number`, dan `sync_state = synced` |
 | `retry` dari server | Kembali `pending` dengan jeda bertambah |
 | `rejected` | Outbox `failed` dan entitas `failed` dengan `code` dan `message` dari server, lalu masuk "perlu perhatian" |
-| Error jaringan, timeout, 5xx, atau 429 untuk seluruh request | Semua entri batch kembali `pending`, `attempts + 1`, jeda bertambah; status menjadi Offline atau Lambat |
+| Error jaringan, timeout, 5xx, atau 429 untuk seluruh request | Semua entri batch kembali `pending` dengan jeda, tanpa menambah `attempts` (offline tidak membuat entri macet); status menjadi Offline atau Lambat |
 | 401 | Hentikan sinkron dan kembalikan entri ke `pending`. Alur 401 yang ada mengarahkan ke login; antrian tetap tersimpan |
 
 **Aturan urutan:**

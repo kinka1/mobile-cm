@@ -1,6 +1,10 @@
 import 'package:calon_mantoe/core/database/local_database.dart';
 import 'package:calon_mantoe/core/network/api_exception.dart';
+import 'package:calon_mantoe/features/auth/application/auth_providers.dart';
+import 'package:calon_mantoe/features/auth/domain/entities/auth_state.dart';
+import 'package:calon_mantoe/features/auth/domain/entities/auth_user.dart';
 import 'package:calon_mantoe/features/cashier/application/menu_cache_refresher.dart';
+import 'package:calon_mantoe/features/cashier/application/menu_providers.dart';
 import 'package:calon_mantoe/features/cashier/application/offline_bootstrapper.dart';
 import 'package:calon_mantoe/features/cashier/data/local/local_cart_repository.dart';
 import 'package:calon_mantoe/features/cashier/data/repositories/api_cart_repository.dart';
@@ -10,6 +14,9 @@ import 'package:calon_mantoe/features/cashier/domain/entities/cashier_session.da
 import 'package:calon_mantoe/features/cashier/domain/entities/pos_cart.dart';
 import 'package:calon_mantoe/features/cashier/domain/entities/pos_modifier.dart';
 import 'package:calon_mantoe/features/cashier/domain/entities/product.dart';
+import 'package:calon_mantoe/features/cashier/domain/entities/product_category.dart';
+import 'package:calon_mantoe/features/cashier/domain/repositories/menu_repository.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'test_database.dart';
@@ -27,6 +34,34 @@ class _FakeMenu implements MenuCacheRefresher {
 
   @override
   Future<void> ensureFilled(int storeId) async {}
+}
+
+class _SignedInCashier extends AuthController {
+  @override
+  Future<AuthState> build() async => const AuthState.authenticated(
+    user: AuthUser(
+      id: 1,
+      name: 'Kasir Test',
+      username: 'operator',
+      employeeId: 3,
+      currentStoreId: 1,
+    ),
+    token: 'test-token',
+  );
+}
+
+/// Counts how often the cashier menu reads its categories.
+class _CountingMenu implements MenuRepository {
+  int categoryReads = 0;
+
+  @override
+  Future<List<ProductCategory>> getCategories({required int storeId}) async {
+    categoryReads++;
+    return const [];
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
 class _FakeRemoteSessions implements ApiCashierSessionRepository {
@@ -136,7 +171,7 @@ void main() {
 
       final status = await bootstrapper.ensureReady(storeId: 1, employeeId: 3);
 
-      expect(status, BootstrapStatus.ready);
+      expect(status.isReady, isTrue);
       final imported = await rows('cashier_sessions');
       expect(imported, hasLength(1));
       expect(imported.single['server_id'], 7);
@@ -185,18 +220,19 @@ void main() {
 
       final first = await bootstrapper.ensureReady(storeId: 1, employeeId: 3);
 
-      expect(first, BootstrapStatus.needsConnection);
+      expect(first.isReady, isFalse);
+      expect(first.failure, 'Tidak ada koneksi internet.');
       expect(await db.kv.read('bootstrap:1'), isNull);
 
       menu.error = null;
       final second = await bootstrapper.ensureReady(storeId: 1, employeeId: 3);
 
-      expect(second, BootstrapStatus.ready);
+      expect(second.isReady, isTrue);
       expect(await db.kv.read('bootstrap:1'), isNotNull);
     },
   );
 
-  test('ready store only refreshes the menu', () async {
+  test('a ready store is not set up again', () async {
     await bootstrapper.ensureReady(storeId: 1, employeeId: 3);
     menu.refreshCalls = 0;
     sessions.error = const ApiException('Tidak ada koneksi internet.');
@@ -206,8 +242,8 @@ void main() {
     final status = await bootstrapper.ensureReady(storeId: 1, employeeId: 3);
     await Future<void>.delayed(Duration.zero);
 
-    expect(status, BootstrapStatus.ready);
-    expect(menu.refreshCalls, 1);
+    expect(status.isReady, isTrue);
+    expect(menu.refreshCalls, 0);
     expect(await rows('cashier_sessions'), isEmpty);
   });
 
@@ -216,17 +252,101 @@ void main() {
     carts.error = const ApiException('Tidak ada koneksi internet.');
 
     final first = await bootstrapper.ensureReady(storeId: 1, employeeId: 3);
-    expect(first, BootstrapStatus.needsConnection);
+    expect(first.isReady, isFalse);
     expect(await rows('carts'), isEmpty);
     expect(await db.kv.read('bootstrap:1'), isNull);
 
     carts.error = null;
     final second = await bootstrapper.ensureReady(storeId: 1, employeeId: 3);
 
-    expect(second, BootstrapStatus.ready);
+    expect(second.isReady, isTrue);
     final names = (await rows('carts')).map((row) => row['name']);
     expect(names, unorderedEquals(['Meja 1', 'Meja 2']));
     expect(await rows('cart_items'), hasLength(2));
+  });
+
+  test('a server error on the carts prepares the store without them', () async {
+    sessions.session = serverSession;
+    carts.carts = serverCarts;
+    carts.error = const ApiException('Server Error', statusCode: 500);
+
+    final result = await bootstrapper.ensureReady(storeId: 1, employeeId: 3);
+
+    expect(result.isReady, isTrue);
+    expect(
+      result.cartsFailure,
+      'Keranjang tersimpan di server tidak dapat dimuat (kode 500).',
+    );
+    expect(await rows('carts'), isEmpty);
+    expect(await rows('cashier_sessions'), hasLength(1));
+    expect(await db.kv.read('bootstrap:1'), isNotNull);
+  });
+
+  test('a passing server hiccup on the carts retries the setup', () async {
+    carts.carts = serverCarts;
+    for (final status in [408, 429, 502, 503, 504]) {
+      carts.error = ApiException('Server sibuk.', statusCode: status);
+
+      final result = await bootstrapper.ensureReady(storeId: 1, employeeId: 3);
+
+      expect(result.isReady, isFalse, reason: '$status');
+      expect(await db.kv.read('bootstrap:1'), isNull, reason: '$status');
+    }
+
+    carts.error = null;
+    final retried = await bootstrapper.ensureReady(storeId: 1, employeeId: 3);
+    expect(retried.isReady, isTrue);
+    expect(await rows('carts'), hasLength(2));
+  });
+
+  test('opening a ready store shows the menu it downloads', () async {
+    await bootstrapper.ensureReady(storeId: 1, employeeId: 3);
+    menu.refreshCalls = 0;
+    final cashierMenu = _CountingMenu();
+    final container = ProviderContainer(
+      overrides: [
+        authControllerProvider.overrideWith(_SignedInCashier.new),
+        offlineBootstrapperProvider.overrideWithValue(bootstrapper),
+        menuCacheRefresherProvider.overrideWithValue(menu),
+        menuRepositoryProvider.overrideWithValue(cashierMenu),
+      ],
+    );
+    addTearDown(container.dispose);
+    await container.read(authControllerProvider.future);
+    container.listen(posCategoriesProvider, (_, _) {});
+    await container.read(posCategoriesProvider.future);
+    expect(cashierMenu.categoryReads, 1);
+
+    final result = await container.read(offlineReadinessProvider.future);
+    await pumpEventQueue();
+    await container.read(posCategoriesProvider.future);
+
+    expect(result.isReady, isTrue);
+    expect(menu.refreshCalls, 1);
+    expect(cashierMenu.categoryReads, 2);
+  });
+
+  test('a failed setup says why', () async {
+    Future<String?> failureFor(Object error) async {
+      menu.error = error;
+      final result = await bootstrapper.ensureReady(storeId: 1, employeeId: 3);
+      return result.failure;
+    }
+
+    expect(
+      await failureFor(const ApiException('Server Error', statusCode: 500)),
+      'Server sedang bermasalah (kode 500). Coba lagi nanti.',
+    );
+    expect(
+      await failureFor(
+        const ApiException('tidak memiliki akses ke toko ini', statusCode: 403),
+      ),
+      'tidak memiliki akses ke toko ini (kode 403)',
+    );
+    expect(
+      await failureFor(StateError('database is locked')),
+      'Persiapan mode offline gagal. Coba lagi.',
+    );
   });
 
   test(

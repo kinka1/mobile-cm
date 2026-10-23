@@ -66,7 +66,14 @@ class _PaymentScreenState extends ConsumerState<PaymentScreen> {
     // Only the input is read here; OrderTotals does the maths, so what is
     // shown is what the order stores.
     final subtotal = OrderTotals.subtotalOf(cart.items);
-    final discountInput = _parseMoney(_discountController.text);
+    final percent = _discountType == _DiscountType.percent;
+    final typedPercent = percent
+        ? _parsePercent(_discountController.text)
+        : 0.0;
+    final percentInvalid = typedPercent == null;
+    final discountInput = percent
+        ? typedPercent ?? 0
+        : _parseMoney(_discountController.text);
     final discount = _discountType == _DiscountType.percent
         ? subtotal * discountInput / 100
         : discountInput;
@@ -85,6 +92,7 @@ class _PaymentScreenState extends ConsumerState<PaymentScreen> {
         !_isSubmittingPayment &&
         discount >= 0 &&
         discount <= subtotal &&
+        !percentInvalid &&
         (_discountType != _DiscountType.percent || discountInput <= 100) &&
         !totals.isUnderpaid;
 
@@ -209,7 +217,17 @@ class _PaymentScreenState extends ConsumerState<PaymentScreen> {
                             const SizedBox(height: 10),
                             TextField(
                               controller: _discountController,
-                              keyboardType: TextInputType.number,
+                              keyboardType:
+                                  _discountType == _DiscountType.percent
+                                  ? const TextInputType.numberWithOptions(
+                                      decimal: true,
+                                    )
+                                  : TextInputType.number,
+                              inputFormatters: [
+                                FilteringTextInputFormatter.allow(
+                                  RegExp(r'[0-9.,]'),
+                                ),
+                              ],
                               onChanged: (_) => setState(() {}),
                               decoration: InputDecoration(
                                 hintText: _discountType == _DiscountType.percent
@@ -227,6 +245,16 @@ class _PaymentScreenState extends ConsumerState<PaymentScreen> {
                               const SizedBox(height: 8),
                               const Text(
                                 'Diskon tidak boleh melebihi subtotal.',
+                                style: TextStyle(
+                                  color: AppColors.red,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ],
+                            if (percentInvalid) ...[
+                              const SizedBox(height: 8),
+                              const Text(
+                                'Format persen tidak valid. Contoh: 7,5',
                                 style: TextStyle(
                                   color: AppColors.red,
                                   fontWeight: FontWeight.w700,

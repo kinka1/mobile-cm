@@ -17,7 +17,8 @@ abstract class OutboxRepository {
 
   Future<void> markInFlight(List<int> ids);
 
-  /// Puts rows back to `pending` with an increased attempt count and backoff.
+  /// Puts rows back to `pending` with backoff after the whole request failed.
+  /// It does not count as an attempt.
   Future<void> releaseForRetry(List<int> ids, {required DateTime now});
 
   Future<void> applyResults(
@@ -26,7 +27,12 @@ abstract class OutboxRepository {
     required DateTime now,
   });
 
+  /// The queue of [storeId], and what the other stores still have to send.
   Future<SyncCounts> counts({required int storeId});
+
+  /// Stores other than [storeId] that still have entries to send, in id
+  /// order.
+  Future<List<int>> otherStoresToSend({required int storeId});
 
   /// Entries that need the cashier's attention: rejected ones and stuck
   /// ones (see `OutboxEntry.isStuck`).

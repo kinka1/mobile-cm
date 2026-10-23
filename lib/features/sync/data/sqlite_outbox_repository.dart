@@ -155,12 +155,28 @@ class SqliteOutboxRepository implements OutboxRepository {
         byType[type] = (byType[type] ?? 0) + n;
       }
     }
+    final others = await db.rawQuery(
+      'SELECT COUNT(*) AS n FROM outbox WHERE store_id <> ? AND state <> ?',
+      [storeId, OutboxState.failed.wire],
+    );
     return SyncCounts(
       pending: pending,
       failed: failed,
       stuck: stuck,
+      otherStores: others.first['n'] as int,
       pendingByType: byType,
     );
+  }
+
+  @override
+  Future<List<int>> otherStoresToSend({required int storeId}) async {
+    final db = await _db.database;
+    final rows = await db.rawQuery(
+      'SELECT DISTINCT store_id FROM outbox WHERE store_id <> ? AND state <> ? '
+      'ORDER BY store_id',
+      [storeId, OutboxState.failed.wire],
+    );
+    return [for (final row in rows) row['store_id'] as int];
   }
 
   @override
@@ -301,7 +317,8 @@ class SqliteOutboxRepository implements OutboxRepository {
   }
 
   /// Puts an entry back to `pending` with backoff and keeps why it must be
-  /// sent again; [code] is null when the whole request failed.
+  /// sent again. [code] is null when the whole request failed: that says
+  /// nothing about the entry, so it does not count as an attempt.
   Future<void> _scheduleRetry(
     Transaction txn,
     int id,
@@ -310,7 +327,7 @@ class SqliteOutboxRepository implements OutboxRepository {
     required String? code,
     required String? message,
   }) async {
-    final next = attempts + 1;
+    final next = code == null ? attempts : attempts + 1;
     await txn.update(
       'outbox',
       {
