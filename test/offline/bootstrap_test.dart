@@ -8,6 +8,10 @@ import 'package:calon_mantoe/features/cashier/application/menu_providers.dart';
 import 'package:calon_mantoe/features/cashier/application/offline_bootstrapper.dart';
 import 'package:calon_mantoe/features/cashier/data/local/local_cart_repository.dart';
 import 'package:calon_mantoe/features/cashier/data/repositories/api_cart_repository.dart';
+import 'package:calon_mantoe/features/cashier/data/local/local_cashier_session_repository.dart';
+import 'package:calon_mantoe/features/cashier/data/local/local_order_repository.dart';
+import 'package:calon_mantoe/features/cashier/data/models/cash_movement_model.dart';
+import 'package:calon_mantoe/features/cashier/data/models/pos_order_model.dart';
 import 'package:calon_mantoe/features/cashier/data/repositories/api_cashier_session_repository.dart';
 import 'package:calon_mantoe/features/cashier/domain/entities/cart_item.dart';
 import 'package:calon_mantoe/features/cashier/domain/entities/cashier_session.dart';
@@ -19,6 +23,7 @@ import 'package:calon_mantoe/features/cashier/domain/repositories/menu_repositor
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'server_fixtures.dart';
 import 'test_database.dart';
 
 class _FakeMenu implements MenuCacheRefresher {
@@ -67,12 +72,31 @@ class _CountingMenu implements MenuRepository {
 class _FakeRemoteSessions implements ApiCashierSessionRepository {
   CashierSession? session;
   Object? error;
+  List<PosOrderModel> orders = const [];
+  List<CashMovementModel> movements = const [];
+  Object? sessionDataError;
 
   @override
   Future<CashierSession?> getCurrentSession({required int storeId}) async {
     final failure = error;
     if (failure != null) throw failure;
     return session;
+  }
+
+  @override
+  Future<List<PosOrderModel>> getSessionOrders({required int sessionId}) async {
+    final failure = sessionDataError;
+    if (failure != null) throw failure;
+    return orders;
+  }
+
+  @override
+  Future<List<CashMovementModel>> getSessionCashMovements({
+    required int sessionId,
+  }) async {
+    final failure = sessionDataError;
+    if (failure != null) throw failure;
+    return movements;
   }
 
   @override
@@ -187,6 +211,70 @@ void main() {
       expect(await db.kv.read('bootstrap:1'), isNotNull);
     },
   );
+
+  test(
+    'first run brings the open session\'s orders and cash movements',
+    () async {
+      sessions.session = serverSession;
+      sessions.orders = [PosOrderModel.fromJson(serverOrderJson())];
+      sessions.movements = serverMovementsJson()
+          .map(CashMovementModel.fromJson)
+          .toList();
+
+      final status = await bootstrapper.ensureReady(storeId: 1, employeeId: 3);
+
+      expect(status.isReady, isTrue);
+      expect(status.sessionDataFailure, isNull);
+      final now = DateTime.utc(2026, 12, 27, 12);
+      final localSessions = LocalCashierSessionRepository(db, () => now);
+      final open = await localSessions.getCurrentSession(
+        storeId: 1,
+        employeeId: 3,
+      );
+      final summary = await localSessions.getSummary(sessionId: open!.id);
+      expect(summary.cashSales, 42000);
+      expect(summary.cashIn, 100000);
+      expect(summary.cashOut, 50000);
+      expect(summary.expectedCash, 592000);
+      final orders = await LocalOrderRepository(
+        db,
+        () => now,
+      ).getOrders(storeId: 1);
+      expect(orders.single.clientOrderNumber, 'T1-261227-0012');
+      expect(await rows('outbox'), isEmpty);
+    },
+  );
+
+  test(
+    'a lasting error on the open session\'s orders still prepares the store',
+    () async {
+      sessions.session = serverSession;
+      sessions.sessionDataError = const ApiException(
+        'Server error',
+        statusCode: 500,
+      );
+
+      final status = await bootstrapper.ensureReady(storeId: 1, employeeId: 3);
+
+      expect(status.isReady, isTrue);
+      expect(status.sessionDataFailure, contains('kode 500'));
+      expect(await rows('cashier_sessions'), hasLength(1));
+      expect(await rows('orders'), isEmpty);
+    },
+  );
+
+  test('no answer for the open session\'s orders fails the setup', () async {
+    sessions.session = serverSession;
+    sessions.sessionDataError = const ApiException(
+      'Tidak ada koneksi internet.',
+    );
+
+    final status = await bootstrapper.ensureReady(storeId: 1, employeeId: 3);
+
+    expect(status.isReady, isFalse);
+    expect(await rows('cashier_sessions'), isEmpty);
+    expect(await db.kv.read('bootstrap:1'), isNull);
+  });
 
   test('first run imports active server carts', () async {
     carts.carts = serverCarts;

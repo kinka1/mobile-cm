@@ -1523,11 +1523,11 @@ Kolom terakhir menunjukkan pemakaian oleh aplikasi sejak mode offline. Endpoint 
 | Saved carts create, update, items, checkout | `POST` / `PUT` / `PATCH` / `DELETE` | `/api/pos/carts...` | Tidak dipakai (keranjang dan checkout lokal; diganti `order`) |
 | Open cashier | `POST` | `/api/pos/cashier-sessions/open` | Tidak dipakai (diganti `session_open` di `/api/pos/sync`) |
 | Current cashier | `GET` | `/api/pos/cashier-sessions/current` | Dipakai saat persiapan awal toko |
-| List cashier sessions | `GET` | `/api/pos/cashier-sessions` | Tidak dipakai (rekap dari data lokal) |
+| List cashier sessions | `GET` | `/api/pos/cashier-sessions` | Dipakai saat Riwayat atau Rekap Kas dibuka (`status=closed`, `from_date` = tanggal WIB 6 hari lalu) untuk mengimpor sesi tertutup yang belum ada di tablet |
 | Cashier detail | `GET` | `/api/pos/cashier-sessions/{cashierSession}` | Tidak dipakai |
 | Cash movement create | `POST` | `/api/pos/cashier-sessions/{cashierSession}/cash-movements` | Tidak dipakai (diganti `cash_movement`) |
-| Cash movements | `GET` | `/api/pos/cashier-sessions/{cashierSession}/cash-movements` | Tidak dipakai |
-| Cashier orders | `GET` | `/api/pos/cashier-sessions/{cashierSession}/orders` | Tidak dipakai |
+| Cash movements | `GET` | `/api/pos/cashier-sessions/{cashierSession}/cash-movements` | Dipakai saat persiapan awal toko (sesi yang sedang buka) dan saat mengimpor sesi tertutup |
+| Cashier orders | `GET` | `/api/pos/cashier-sessions/{cashierSession}/orders` | Dipakai saat persiapan awal toko (sesi yang sedang buka) dan saat mengimpor sesi tertutup |
 | Cashier summary | `GET` | `/api/pos/cashier-sessions/{cashierSession}/summary` | Tidak dipakai |
 | Close cashier | `POST` | `/api/pos/cashier-sessions/{cashierSession}/close` | Tidak dipakai (diganti `session_close`) |
 | Create cash order | `POST` | `/api/pos/cashier-orders` | Tidak dipakai (diganti `order`) |
@@ -1609,7 +1609,7 @@ Dokumen ini sengaja tidak mendokumentasikan endpoint order QR meja, QRIS, Midtra
 
 Aplikasi bekerja offline-first: sesi kasir, order, uang masuk/keluar, dan penutupan kasir disimpan di SQLite perangkat lalu masuk antrian (outbox). Antrian dikirim ke backend lewat satu endpoint. Kontrak lengkap (payload per jenis, kode hasil) ada di `docs/superpowers/specs/2026-10-11-offline-mode-backend-guide.md` bagian 4; ringkasan di bawah.
 
-Endpoint tulis lama untuk checkout, keranjang tersimpan, sesi kasir, dan uang masuk/keluar tidak lagi dipakai aplikasi. Hanya `GET /api/pos/cashier-sessions/current` dan `GET /api/pos/carts` yang masih dibaca, sekali saat persiapan awal toko (lihat bagian 13). Keranjang meja hanya ada di perangkat. Kunci idempotensi checkout lama diganti `local_id` setiap entri.
+Endpoint tulis lama untuk checkout, keranjang tersimpan, sesi kasir, dan uang masuk/keluar tidak lagi dipakai aplikasi. Yang masih dibaca: `GET /api/pos/cashier-sessions/current`, `GET /api/pos/carts`, serta `GET /api/pos/cashier-sessions/{id}/orders` dan `/cash-movements` untuk sesi yang masih buka, sekali saat persiapan awal toko (lihat bagian 13). Saat Riwayat atau Rekap Kas dibuka, aplikasi juga membaca `GET /api/pos/cashier-sessions?status=closed&from_date=` beserta `/orders` dan `/cash-movements` setiap sesi tertutup yang belum ada di tablet. Data ini disimpan di perangkat sebagai data tersinkron dan dicocokkan lewat `id` server atau `client_id`, jadi respons perlu menyertakan `client_id` dan `client_order_number`. Keranjang meja hanya ada di perangkat. Kunci idempotensi checkout lama diganti `local_id` setiap entri.
 
 ### 16.1 Request
 

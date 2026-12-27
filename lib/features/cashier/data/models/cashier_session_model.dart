@@ -10,6 +10,10 @@ class CashierSessionModel {
     required this.openedAt,
     this.storeName,
     this.employeeName,
+    this.clientId,
+    this.closingCash,
+    this.closedAt,
+    this.closingNotes,
   });
 
   final int id;
@@ -20,6 +24,12 @@ class CashierSessionModel {
   final String openedAt;
   final String? storeName;
   final String? employeeName;
+
+  /// The tablet's `local_id` for a session the tablet opened, if any.
+  final String? clientId;
+  final double? closingCash;
+  final String? closedAt;
+  final String? closingNotes;
 
   factory CashierSessionModel.fromJson(Map<String, dynamic> json) {
     final store = json['store'];
@@ -38,6 +48,12 @@ class CashierSessionModel {
       employeeName: employee is Map<String, dynamic>
           ? employee['full_name']?.toString()
           : json['employee_name']?.toString(),
+      clientId: _readText(json['client_id']),
+      closingCash: json['closing_cash'] == null
+          ? null
+          : _readDouble(json['closing_cash']),
+      closedAt: _readText(json['closed_at']),
+      closingNotes: _readText(json['closing_notes']),
     );
   }
 
@@ -51,6 +67,8 @@ class CashierSessionModel {
       openedAt: openedAt,
       storeName: storeName,
       employeeName: employeeName,
+      closedAt: closedAt,
+      closingCash: closingCash,
     );
   }
 
@@ -64,5 +82,10 @@ class CashierSessionModel {
     if (value is num) return value.toDouble();
     if (value is String) return double.tryParse(value) ?? 0;
     return 0;
+  }
+
+  static String? _readText(Object? value) {
+    final text = value?.toString().trim();
+    return text == null || text.isEmpty ? null : text;
   }
 }

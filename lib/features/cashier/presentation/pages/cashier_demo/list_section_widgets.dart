@@ -413,6 +413,39 @@ String _formatRupiahDigits(String digits) {
   return buffer.toString();
 }
 
+/// A short line telling the cashier the server's history did not come in.
+/// It watches the import, so showing it on Riwayat or Rekap Kas also starts
+/// the import when the screen opens.
+class _ServerHistoryNotice extends ConsumerWidget {
+  const _ServerHistoryNotice({this.padding = EdgeInsets.zero});
+
+  final EdgeInsetsGeometry padding;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final notice = ref.watch(serverHistoryImportProvider).value?.notice;
+    if (notice == null) return const SizedBox.shrink();
+    return Padding(
+      padding: padding,
+      child: Row(
+        children: [
+          const Icon(Icons.info_outline, size: 18, color: AppColors.muted),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              notice,
+              style: const TextStyle(
+                color: AppColors.muted,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 class _Styles {
   static const title = TextStyle(
     color: AppColors.ink,

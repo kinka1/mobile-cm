@@ -24,6 +24,7 @@ import 'package:calon_mantoe/features/cashier/application/cashier_session_provid
 import 'package:calon_mantoe/features/cashier/application/menu_cache_refresher.dart';
 import 'package:calon_mantoe/features/cashier/application/menu_providers.dart';
 import 'package:calon_mantoe/features/cashier/application/offline_bootstrapper.dart';
+import 'package:calon_mantoe/features/cashier/application/server_history_importer.dart';
 import 'package:calon_mantoe/features/cashier/application/printer_providers.dart';
 import 'package:calon_mantoe/features/cashier/data/models/pos_menu_product_model.dart';
 import 'package:calon_mantoe/features/cashier/data/repositories/api_menu_repository.dart';
@@ -538,6 +539,25 @@ void main() {
     );
   });
 
+  testWidgets('open session orders left out of the setup are reported', (
+    tester,
+  ) async {
+    const notice =
+        'Transaksi sesi kasir yang sedang buka tidak dapat dimuat (kode 500). '
+        'Ringkasan kas belum memuat transaksi sebelumnya.';
+    await tester.pumpWidget(
+      _testApp(
+        bootstrapper: _FakeBootstrapper([
+          const BootstrapResult.ready(sessionDataFailure: notice),
+        ]),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Cari Produk'), findsOneWidget);
+    expect(find.text(notice), findsOneWidget);
+  });
+
   testWidgets('Coba Lagi runs the setup again and opens the cashier', (
     tester,
   ) async {
@@ -1001,6 +1021,86 @@ void main() {
     expect(repository.lastCashMovementAmount, 50000);
     expect(repository.lastCashMovementCategory, 'Deposit');
     expect(repository.lastCashMovementDescription, 'Tambah modal kas');
+  });
+
+  group('server history', () {
+    Future<void> openScreen(WidgetTester tester, IconData icon) async {
+      tester.view.physicalSize = const Size(1200, 800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byIcon(icon).first);
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('opening Riwayat brings in the server history', (tester) async {
+      final orders = <PosOrder>[];
+      final importer = _FakeServerHistoryImporter(
+        onImport: () {
+          orders.add(_fakeOrders.first);
+          return 1;
+        },
+      );
+      await tester.pumpWidget(
+        _testApp(
+          orderRepository: _FakeOrderRepository(orders: orders),
+          serverHistoryImporter: importer,
+        ),
+      );
+
+      await openScreen(tester, Icons.receipt_long_outlined);
+
+      expect(importer.calls, 1);
+      expect(find.textContaining('ORD-101'), findsWidgets);
+    });
+
+    testWidgets('a server refusal is noted on Riwayat', (tester) async {
+      await tester.pumpWidget(
+        _testApp(
+          serverHistoryImporter: _FakeServerHistoryImporter(
+            error: const ApiException('Server error', statusCode: 500),
+          ),
+        ),
+      );
+
+      await openScreen(tester, Icons.receipt_long_outlined);
+
+      expect(
+        find.text('Riwayat dari server belum termuat (kode 500).'),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('being offline adds no notice on Riwayat', (tester) async {
+      await tester.pumpWidget(
+        _testApp(
+          serverHistoryImporter: _FakeServerHistoryImporter(
+            error: const ApiException('Tidak ada koneksi internet.'),
+          ),
+        ),
+      );
+
+      await openScreen(tester, Icons.receipt_long_outlined);
+
+      expect(find.textContaining('belum termuat'), findsNothing);
+      expect(find.textContaining('ORD-101'), findsWidgets);
+    });
+
+    testWidgets('a server refusal is noted on Rekap Kas', (tester) async {
+      final importer = _FakeServerHistoryImporter(
+        error: const ApiException('Server error', statusCode: 503),
+      );
+      await tester.pumpWidget(_testApp(serverHistoryImporter: importer));
+
+      await openScreen(tester, Icons.account_balance_wallet_outlined);
+
+      expect(importer.calls, 1);
+      expect(
+        find.text('Riwayat dari server belum termuat (kode 503).'),
+        findsOneWidget,
+      );
+    });
   });
 
   testWidgets('desktop sidebar navigates and toggles', (tester) async {
@@ -3403,9 +3503,13 @@ Widget _testApp({
   _FakeAuthRepository? authRepository,
   _FakeBootstrapper? bootstrapper,
   List<PrinterDevice>? pairedPrinters,
+  _FakeServerHistoryImporter? serverHistoryImporter,
 }) {
   return ProviderScope(
     overrides: [
+      serverHistoryImporterProvider.overrideWithValue(
+        serverHistoryImporter ?? _FakeServerHistoryImporter(),
+      ),
       if (pairedPrinters != null) ...[
         pairedBluetoothPrintersProvider.overrideWith(
           (ref) async => pairedPrinters,
@@ -4236,6 +4340,28 @@ class _FakeSyncController extends SyncController {
     attentionCalls++;
     return attentionEntries;
   }
+}
+
+/// Stands in for the server history import; by default nothing comes in.
+class _FakeServerHistoryImporter implements ServerHistoryImporter {
+  _FakeServerHistoryImporter({this.error, this.onImport});
+
+  final Object? error;
+
+  /// Runs on each import and returns how many sessions came in.
+  final int Function()? onImport;
+  int calls = 0;
+
+  @override
+  Future<int> importRecent({required int storeId}) async {
+    calls++;
+    final failure = error;
+    if (failure != null) throw failure;
+    return onImport?.call() ?? 0;
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
 class _FakeBootstrapper implements OfflineBootstrapper {

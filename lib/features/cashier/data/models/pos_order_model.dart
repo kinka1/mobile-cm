@@ -19,6 +19,10 @@ class PosOrderModel {
     this.tableLabel,
     this.customerName,
     this.createdAt,
+    this.storeId,
+    this.employeeId,
+    this.clientId,
+    this.clientOrderNumber,
   });
 
   final int id;
@@ -37,6 +41,14 @@ class PosOrderModel {
   final String? customerName;
   final String? createdAt;
   final List<PosOrderItemModel> details;
+  final int? storeId;
+  final int? employeeId;
+
+  /// The tablet's `local_id` for an order the tablet sent, if any.
+  final String? clientId;
+
+  /// The tablet's temporary number (`T…`) for an order the tablet sent.
+  final String? clientOrderNumber;
 
   factory PosOrderModel.fromJson(Map<String, dynamic> json) {
     final details = json['details'];
@@ -69,6 +81,10 @@ class PosOrderModel {
       createdAt:
           (json['order_date'] ?? json['created_at'] ?? json['updated_at'])
               ?.toString(),
+      storeId: _readNullableInt(json['store_id']),
+      employeeId: _readNullableInt(json['employee_id']),
+      clientId: _readText(json['client_id']),
+      clientOrderNumber: _readText(json['client_order_number']),
       details: details is List
           ? details
                 .whereType<Map<String, dynamic>>()
@@ -96,6 +112,8 @@ class PosOrderModel {
       customerName: customerName,
       createdAt: createdAt,
       details: details.map((item) => item.toEntity()).toList(growable: false),
+      localId: clientId,
+      clientOrderNumber: clientOrderNumber,
     );
   }
 }
@@ -109,6 +127,7 @@ class PosOrderItemModel {
     required this.subtotal,
     required this.modifiers,
     this.notes,
+    this.isCustom = false,
   });
 
   final int productId;
@@ -118,6 +137,9 @@ class PosOrderItemModel {
   final double subtotal;
   final List<PosModifier> modifiers;
   final String? notes;
+
+  /// Whether this is a free-text line with a manual price (tab Manual).
+  final bool isCustom;
 
   factory PosOrderItemModel.fromJson(Map<String, dynamic> json) {
     final product = json['product'];
@@ -141,6 +163,7 @@ class PosOrderItemModel {
           ? const []
           : _readModifiers(json['modifiers']),
       notes: json['notes']?.toString(),
+      isCustom: itemType == 'custom',
     );
   }
 
@@ -204,6 +227,11 @@ int _readModifierQuantity(Object? value) {
   if (value is num) return value.toInt();
   if (value is String) return num.tryParse(value)?.toInt() ?? 1;
   return 1;
+}
+
+String? _readText(Object? value) {
+  final text = value?.toString().trim();
+  return text == null || text.isEmpty ? null : text;
 }
 
 bool _readBool(Object? value, {required bool fallback}) {

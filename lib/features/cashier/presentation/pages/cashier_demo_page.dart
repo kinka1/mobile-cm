@@ -11,6 +11,7 @@ import 'package:calon_mantoe/features/cashier/application/cashier_session_provid
 import 'package:calon_mantoe/features/cashier/application/menu_providers.dart';
 import 'package:calon_mantoe/features/cashier/application/offline_bootstrapper.dart';
 import 'package:calon_mantoe/features/cashier/application/printer_providers.dart';
+import 'package:calon_mantoe/features/cashier/application/server_history_importer.dart';
 import 'package:calon_mantoe/features/cashier/domain/entities/cart_item.dart';
 import 'package:calon_mantoe/features/cashier/domain/entities/cash_movement.dart';
 import 'package:calon_mantoe/features/cashier/domain/entities/cashier_session.dart';
@@ -183,11 +184,12 @@ class _CashierDemoPageState extends ConsumerState<CashierDemoPage>
   @override
   Widget build(BuildContext context) {
     ref.listen(offlineReadinessProvider, (_, next) {
-      final cartsFailure = next.isLoading ? null : next.value?.cartsFailure;
-      if (cartsFailure == null) return;
+      final result = next.isLoading ? null : next.value;
+      final notices = [?result?.sessionDataFailure, ?result?.cartsFailure];
+      if (notices.isEmpty) return;
       ScaffoldMessenger.of(
         context,
-      ).showSnackBar(SnackBar(content: Text(cartsFailure)));
+      ).showSnackBar(SnackBar(content: Text(notices.join('\n'))));
     });
     final readiness = ref.watch(offlineReadinessProvider);
     if (readiness.isLoading) {

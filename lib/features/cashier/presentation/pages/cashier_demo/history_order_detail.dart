@@ -22,6 +22,7 @@ class HistoryScreen extends ConsumerWidget {
                 ref.read(orderSearchQueryProvider.notifier).set(query),
           ),
         ),
+        const _ServerHistoryNotice(padding: EdgeInsets.fromLTRB(24, 0, 24, 16)),
         Expanded(
           child: orders.when(
             data: (items) => _OrderHistoryList(

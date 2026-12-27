@@ -55,7 +55,7 @@ These must keep holding after any change. Most are enforced by the backend too; 
 4. **Payment methods:** `cash`, `transfer` and `qris`. Transfer and QRIS are only *recorded*: the cashier confirms the payment outside the app. There is no gateway, no webhook and no QR generation. `amount_paid` is sent only for cash, must be ≥ the total, and change = paid − total.
 5. **Checkout flow** (`CartController.checkout`):
    - Validate, then save the order, its items and an outbox entry locally in one transaction (`LocalOrderRepository.placeOrder`).
-   - The order takes a temporary number `T{storeId}-{yyMMdd WIB}-{4-digit sequence}`, counted per store per WIB day, and checkout returns at once.
+   - The order takes a temporary number `T{storeId}-{yyMMdd WIB}-{4-digit sequence}`, counted per store per WIB day, and checkout returns at once. Temporary numbers imported from the server move that day's counter past them, so a reinstalled tablet never reuses one.
    - Sync to `POST /pos/sync` happens in the background. The idempotency key is the order's `local_id`.
    - Never mutate the cart while a save or checkout is in flight.
 6. A checked-out order is `paid` and `preparing`, and the backend deducts stock. A `completed` order cannot change status.
@@ -105,10 +105,15 @@ Each feature under `lib/features/<feature>/` (`auth`, `cashier`, `products`, `st
   - `SyncController` runs rounds single-flight. Triggers: a write (`nudge`), app resume, a store change, a 30 s poll while data is queued, and Cek & Sinkronkan. Each round sends the active store first, then what other stores still have queued (for example from before the account's store changed), unless the network failed. Nothing new starts while nobody is signed in: a round stops before its next batch, and before other stores, once the cashier signs out. Another account starts with a clean status. It exposes the queue counts (other stores as `otherStores`) and the network state (online, slow from 3 s, offline). A round with nothing to send keeps a refusal (`refused`) and its reason. After a failed round it retries after 30 s, 1 m, 2 m, then 5 m. Its `dataVersion` grows whenever sync changed local data; the cashier order, session and cash-movement providers refresh on it (`watchSyncedData`), so views and reprints show final numbers after a sync. They keep their value while they read again, so views do not flash a spinner and Tutup Kasir still finds the session.
   - After any round that did not fail on the network it purges synced sessions that are closed and older than 7 days. `pending` and `failed` entries are never purged.
   - `SyncStatusIndicator` and `SyncPanel` show the state in the UI.
-- `OfflineBootstrapper` prepares each store on first use: one online pass fills the menu cache and imports the open cashier session and table carts. Until then the store needs the network.
+- `OfflineBootstrapper` prepares each store on first use: one online pass fills the menu cache and imports the open cashier session, with its orders and cash movements, and the table carts. Until then the store needs the network.
+  - The open session's orders and cash movements follow the cart rule below. A lasting error prepares the store without them and tells the cashier (`sessionDataFailure`); the summary then lacks the earlier sales.
   - When the server answers the cart request with a lasting error (500, or a 4xx other than 408 and 429), the store is prepared without those carts and the cashier is told. With no answer, or a passing error (408, 429, 502, 503, 504), the setup fails, so the next try still imports them.
   - A store that is already prepared opens with its cached menu and downloads the menu again in the background (`MenuRefreshController.refreshQuietly`), which reloads the menu views.
   - A failed setup shows why on the "Siapkan mode offline" card, with Coba Lagi, Ganti Store and Keluar.
+- `ServerHistoryImporter` brings in the store's closed sessions from the WIB date six days ago, with their orders and cash movements, each time Riwayat or Rekap Kas opens (`serverHistoryImportProvider`).
+  - Imported rows are `synced` and queue nothing. `ServerHistoryWriter` skips a row the tablet holds, matched by `server_id` or by the server's `client_id` (the tablet's `local_id`).
+  - Riwayat, Detail Kas, Produk Terjual and reprints then work on them like local data, also offline.
+  - Offline it adds no notice. A server refusal shows "Riwayat dari server belum termuat (kode …)." on both screens.
 
 **Auth**
 - `AuthController` validates the stored token against `/me` on startup.

@@ -46,6 +46,9 @@ class CashSummaryScreen extends ConsumerWidget {
                         style: _Styles.heading,
                       ),
                       const SizedBox(height: 16),
+                      const _ServerHistoryNotice(
+                        padding: EdgeInsets.only(bottom: 16),
+                      ),
                       currentSession.when(
                         data: (session) => session?.isOpen == true
                             ? _LoadingCashMovementEntryCard(

@@ -175,11 +175,9 @@ class LocalCashierSessionRepository implements CashierSessionRepository {
 
   /// Stores the session the server already has open, inside [txn], unless its
   /// employee already has a local session open in the store. It is `synced`,
-  /// so no outbox entry is queued.
-  Future<void> importOpenSession(
-    Transaction txn,
-    CashierSession session,
-  ) async {
+  /// so no outbox entry is queued. Returns the local id of the employee's
+  /// open session: the one already held, or the imported one.
+  Future<int> importOpenSession(Transaction txn, CashierSession session) async {
     final existing = await txn.query(
       'cashier_sessions',
       columns: ['id'],
@@ -187,9 +185,9 @@ class LocalCashierSessionRepository implements CashierSessionRepository {
       whereArgs: [session.storeId, session.employeeId, 'open'],
       limit: 1,
     );
-    if (existing.isNotEmpty) return;
+    if (existing.isNotEmpty) return existing.first['id'] as int;
     final openedAt = DateTime.tryParse(session.openedAt);
-    await txn.insert('cashier_sessions', {
+    return txn.insert('cashier_sessions', {
       'local_id': newUuidV4(),
       'server_id': session.id,
       'sync_state': 'synced',
