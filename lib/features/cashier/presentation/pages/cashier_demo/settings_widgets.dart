@@ -46,6 +46,8 @@ class _PrinterStatusCard extends StatelessWidget {
     required this.onDisconnect,
     required this.onSimpleTestPrint,
     required this.onTestPrint,
+    required this.logoFormat,
+    required this.onCheckLogo,
   });
 
   final AsyncValue<PrinterHardwareStatus> hardware;
@@ -55,9 +57,22 @@ class _PrinterStatusCard extends StatelessWidget {
   final VoidCallback? onSimpleTestPrint;
   final VoidCallback? onTestPrint;
 
+  /// Logo format saved for the connected printer; null when unchecked.
+  final AsyncValue<ReceiptLogoFormat?> logoFormat;
+  final VoidCallback? onCheckLogo;
+
   @override
   Widget build(BuildContext context) {
     final connected = connection?.connected == true;
+    final logoFormatLabel = connected
+        ? logoFormat.when(
+            data: (format) =>
+                format?.label ??
+                'Belum dicek (pakai ${ReceiptLogoFormat.fallback.label})',
+            error: (_, _) => '-',
+            loading: () => '-',
+          )
+        : '-';
     return _SettingsCard(
       title: 'Printer Thermal',
       icon: Icons.print_outlined,
@@ -120,6 +135,7 @@ class _PrinterStatusCard extends StatelessWidget {
             label: 'MAC Address',
             value: connection?.address ?? '-',
           ),
+          _SettingInfoRow(label: 'Format Logo', value: logoFormatLabel),
           const SizedBox(height: 18),
           Wrap(
             spacing: 12,
@@ -136,6 +152,11 @@ class _PrinterStatusCard extends StatelessWidget {
                 icon: const Icon(Icons.receipt_long_outlined),
                 label: const Text('Test Struk'),
                 style: FilledButton.styleFrom(backgroundColor: AppColors.red),
+              ),
+              OutlinedButton.icon(
+                onPressed: loading ? null : onCheckLogo,
+                icon: const Icon(Icons.image_outlined),
+                label: const Text('Cek Logo'),
               ),
               OutlinedButton.icon(
                 onPressed: loading ? null : onDisconnect,

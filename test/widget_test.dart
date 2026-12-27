@@ -30,6 +30,7 @@ import 'package:calon_mantoe/features/cashier/data/repositories/api_menu_reposit
 import 'package:calon_mantoe/features/cashier/data/models/pos_cart_model.dart';
 import 'package:calon_mantoe/features/cashier/data/models/pos_order_model.dart';
 import 'package:calon_mantoe/features/cashier/data/repositories/api_cart_repository.dart';
+import 'package:calon_mantoe/features/cashier/data/repositories/bluetooth_receipt_printer.dart';
 import 'package:calon_mantoe/features/cashier/domain/entities/cart_item.dart';
 import 'package:calon_mantoe/features/cashier/domain/entities/cash_movement.dart';
 import 'package:calon_mantoe/features/cashier/domain/entities/cashier_session.dart';
@@ -43,6 +44,7 @@ import 'package:calon_mantoe/features/cashier/domain/entities/pos_order.dart';
 import 'package:calon_mantoe/features/cashier/domain/entities/printer_connection.dart';
 import 'package:calon_mantoe/features/cashier/domain/entities/product.dart';
 import 'package:calon_mantoe/features/cashier/domain/entities/product_category.dart';
+import 'package:calon_mantoe/features/cashier/domain/entities/receipt_logo_format.dart';
 import 'package:calon_mantoe/features/cashier/domain/repositories/cart_repository.dart';
 import 'package:calon_mantoe/features/cashier/domain/repositories/cashier_session_repository.dart';
 import 'package:calon_mantoe/features/cashier/domain/repositories/menu_repository.dart';
@@ -2763,6 +2765,119 @@ void main() {
     expect(find.text('Cek & Sinkronkan'), findsOneWidget);
   });
 
+  group('printer logo format', () {
+    const newPrinter = PrinterDevice(name: 'RPP02N', address: 'AA:BB');
+
+    testWidgets(
+      'connecting an unchecked printer offers the logo test and saves the chosen format',
+      (tester) async {
+        final printer = _FakePrinterController(connected: false);
+        await _openPrinterSettings(
+          tester,
+          printer: printer,
+          paired: const [newPrinter],
+        );
+
+        await tester.tap(find.text('Hubungkan'));
+        await tester.pumpAndSettle();
+        expect(find.text('Printer Baru Terhubung'), findsOneWidget);
+
+        await tester.tap(find.text('Cetak Tes'));
+        await tester.pumpAndSettle();
+        expect(printer.logoTestCount, 1);
+        expect(find.text('Pilih Format Logo'), findsOneWidget);
+
+        await tester.tap(find.text('3 · Gambar 8 titik'));
+        await tester.pump();
+        await tester.tap(find.text('Simpan'));
+        await tester.pumpAndSettle();
+
+        expect(printer.logoFormats, {'AA:BB': ReceiptLogoFormat.bitImage8});
+        expect(find.text('Pilih Format Logo'), findsNothing);
+        expect(find.text('Gambar 8 titik'), findsOneWidget);
+      },
+    );
+
+    testWidgets('connecting a checked printer does not offer the logo test', (
+      tester,
+    ) async {
+      final printer = _FakePrinterController(
+        connected: false,
+        logoFormats: {'AA:BB': ReceiptLogoFormat.bitImage24},
+      );
+      await _openPrinterSettings(
+        tester,
+        printer: printer,
+        paired: const [newPrinter],
+      );
+
+      await tester.tap(find.text('Hubungkan'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Printer Baru Terhubung'), findsNothing);
+      expect(find.text('Gambar 24 titik'), findsOneWidget);
+    });
+
+    testWidgets('Nanti saves nothing and the card shows Belum dicek', (
+      tester,
+    ) async {
+      final printer = _FakePrinterController(connected: false);
+      await _openPrinterSettings(
+        tester,
+        printer: printer,
+        paired: const [newPrinter],
+      );
+
+      await tester.tap(find.text('Hubungkan'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Nanti'));
+      await tester.pumpAndSettle();
+
+      expect(printer.logoTestCount, 0);
+      expect(printer.logoFormats, isEmpty);
+      expect(find.text('Belum dicek (pakai Raster)'), findsOneWidget);
+    });
+
+    testWidgets('a failed logo test shows the error and no choice dialog', (
+      tester,
+    ) async {
+      final printer = _FakePrinterController(
+        logoTestError: const ReceiptPrinterException('Printer tidak menjawab.'),
+      );
+      await _openPrinterSettings(tester, printer: printer, paired: const []);
+
+      await tester.ensureVisible(find.text('Cek Logo'));
+      await tester.tap(find.text('Cek Logo'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Printer tidak menjawab.'), findsOneWidget);
+      expect(find.text('Pilih Format Logo'), findsNothing);
+      expect(printer.logoFormats, isEmpty);
+    });
+
+    testWidgets('Cek Logo prints the test sheet and Tidak ada saves no-logo', (
+      tester,
+    ) async {
+      final printer = _FakePrinterController();
+      await _openPrinterSettings(tester, printer: printer, paired: const []);
+
+      await tester.ensureVisible(find.text('Cek Logo'));
+      await tester.tap(find.text('Cek Logo'));
+      await tester.pumpAndSettle();
+      expect(printer.logoTestCount, 1);
+
+      await tester.tap(find.text('Tidak ada yang rapi (cetak tanpa logo)'));
+      await tester.pump();
+      await tester.tap(find.text('Simpan'));
+      await tester.pumpAndSettle();
+
+      expect(printer.logoFormats, {
+        '00:11:22:33:44:55': ReceiptLogoFormat.none,
+      });
+      expect(find.text('Tanpa logo'), findsOneWidget);
+    });
+  });
+
   testWidgets('pending order shows Belum terkirim in history', (tester) async {
     tester.view.physicalSize = const Size(1200, 800);
     tester.view.devicePixelRatio = 1;
@@ -3287,9 +3402,22 @@ Widget _testApp({
   _FakeSyncController? syncController,
   _FakeAuthRepository? authRepository,
   _FakeBootstrapper? bootstrapper,
+  List<PrinterDevice>? pairedPrinters,
 }) {
   return ProviderScope(
     overrides: [
+      if (pairedPrinters != null) ...[
+        pairedBluetoothPrintersProvider.overrideWith(
+          (ref) async => pairedPrinters,
+        ),
+        printerHardwareStatusProvider.overrideWith(
+          (ref) async => const PrinterHardwareStatus(
+            bluetoothEnabled: true,
+            permissionGranted: true,
+            connected: true,
+          ),
+        ),
+      ],
       offlineBootstrapperProvider.overrideWithValue(
         bootstrapper ?? _FakeBootstrapper(),
       ),
@@ -3782,10 +3910,42 @@ class _FakeAuthRepository implements AuthRepository {
   }
 }
 
+/// Opens Setting on a tall tablet view with [printer] and the [paired]
+/// Bluetooth printers.
+Future<void> _openPrinterSettings(
+  WidgetTester tester, {
+  required _FakePrinterController printer,
+  required List<PrinterDevice> paired,
+}) async {
+  tester.view.physicalSize = const Size(1200, 1600);
+  tester.view.devicePixelRatio = 1;
+  addTearDown(tester.view.resetPhysicalSize);
+  addTearDown(tester.view.resetDevicePixelRatio);
+
+  await tester.pumpWidget(
+    _testApp(printerController: printer, pairedPrinters: paired),
+  );
+  await tester.pumpAndSettle();
+  await tester.tap(find.byIcon(Icons.settings_outlined).first);
+  await tester.pumpAndSettle();
+}
+
 class _FakePrinterController extends PrinterController {
-  _FakePrinterController({this.connected = true});
+  _FakePrinterController({
+    this.connected = true,
+    Map<String, ReceiptLogoFormat>? logoFormats,
+    this.logoTestError,
+  }) : logoFormats = logoFormats ?? {};
 
   final bool connected;
+
+  /// Saved logo format per printer address.
+  final Map<String, ReceiptLogoFormat> logoFormats;
+
+  /// Thrown by [printLogoTest] when set.
+  final Object? logoTestError;
+  int logoTestCount = 0;
+  PrinterDevice? _connectedDevice;
   String? lastReceiptOrderNumber;
   int? lastCashSummarySessionId;
   String? lastCashSummaryOperatorName;
@@ -3793,12 +3953,46 @@ class _FakePrinterController extends PrinterController {
 
   @override
   Future<PrinterConnection> build() async {
+    final device = _connectedDevice;
     return PrinterConnection(
       type: PrinterConnectionType.bluetooth,
-      connected: connected,
-      name: 'Printer Test',
-      address: '00:11:22:33:44:55',
+      connected: connected || device != null,
+      name: device?.name ?? 'Printer Test',
+      address: device?.address ?? '00:11:22:33:44:55',
     );
+  }
+
+  @override
+  Future<void> connect(PrinterDevice device) async {
+    _connectedDevice = device;
+    ref.invalidateSelf();
+    await future;
+  }
+
+  @override
+  Future<ReceiptLogoFormat?> savedLogoFormat() async {
+    final connection = await future;
+    return connection.connected ? logoFormats[connection.address] : null;
+  }
+
+  @override
+  Future<bool> needsLogoCheck() async {
+    final connection = await future;
+    return connection.connected && logoFormats[connection.address] == null;
+  }
+
+  @override
+  Future<void> saveLogoFormat(ReceiptLogoFormat format) async {
+    final connection = await future;
+    logoFormats[connection.address!] = format;
+    ref.invalidateSelf();
+  }
+
+  @override
+  Future<void> printLogoTest() async {
+    final error = logoTestError;
+    if (error != null) throw error;
+    logoTestCount++;
   }
 
   /// Puts the printer in the state the Struk bar shows as "Memeriksa Printer".

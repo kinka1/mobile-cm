@@ -31,17 +31,134 @@ Uint8List _buildSimpleTestBytes() {
   );
 }
 
+/// The [logo] as printer commands in [format]; empty for
+/// [ReceiptLogoFormat.none].
+List<int> receiptLogoBytes(
+  Generator generator,
+  img.Image logo,
+  ReceiptLogoFormat format,
+) {
+  return switch (format) {
+    ReceiptLogoFormat.raster => generator.imageRaster(
+      _padToByteWidth(logo),
+      align: PosAlign.center,
+    ),
+    ReceiptLogoFormat.bitImage24 => generator.image(
+      logo,
+      align: PosAlign.center,
+    ),
+    ReceiptLogoFormat.bitImage8 => _bitImage8Bytes(generator, logo),
+    ReceiptLogoFormat.none => const [],
+  };
+}
+
+/// A slip with the [logo] in every [ReceiptLogoFormat.testable] format,
+/// numbered from 1, so the cashier can pick the one that prints cleanly.
+List<int> logoTestBytes(
+  Generator generator,
+  img.Image logo, {
+  String? printerName,
+}) {
+  final name = printerName?.trim();
+  return [
+    ...generator.reset(),
+    ...generator.text(
+      'TES FORMAT LOGO',
+      styles: const PosStyles(align: PosAlign.center, bold: true),
+    ),
+    if (name != null && name.isNotEmpty)
+      ...generator.text(
+        'Printer: $name',
+        styles: const PosStyles(align: PosAlign.center),
+      ),
+    ...generator.hr(),
+    for (final (index, format) in ReceiptLogoFormat.testable.indexed) ...[
+      // A sample the printer misreads must not spoil the next one.
+      ...generator.reset(),
+      ...generator.text(
+        '${index + 1}. ${format.label}',
+        styles: const PosStyles(bold: true),
+      ),
+      ...receiptLogoBytes(generator, logo, format),
+      ...generator.feed(1),
+      ...generator.hr(),
+    ],
+    ...generator.reset(),
+    ...generator.text(
+      'Pilih nomor logo yang rapi',
+      styles: const PosStyles(align: PosAlign.center),
+    ),
+    ...generator.text(
+      'di menu Pengaturan aplikasi.',
+      styles: const PosStyles(align: PosAlign.center),
+    ),
+    ...generator.feed(3),
+  ];
+}
+
+/// [logo] widened on a white canvas to a multiple of 8 pixels:
+/// `Generator.imageRaster` blanks any other width.
+img.Image _padToByteWidth(img.Image logo) {
+  final remainder = logo.width % 8;
+  if (remainder == 0) return logo;
+  return img.copyExpandCanvas(
+    logo,
+    newWidth: logo.width + 8 - remainder,
+    newHeight: logo.height,
+    position: img.ExpandCanvasPosition.topLeft,
+    backgroundColor: img.ColorRgb8(255, 255, 255),
+  );
+}
+
+/// [logo] as `ESC * 1` strips: one byte per column, top row in the high bit.
+///
+/// Most printers print each 8-dot row three dots tall, so the logo is
+/// squashed to a third of its height to keep its shape.
+List<int> _bitImage8Bytes(Generator generator, img.Image logo) {
+  final rows = (logo.height / 3).round();
+  final squashed = img.copyResize(
+    logo,
+    width: logo.width,
+    height: rows < 8 ? 8 : rows,
+    interpolation: img.Interpolation.average,
+  );
+  final width = squashed.width;
+  final bytes = <int>[
+    ...generator.setStyles(const PosStyles(align: PosAlign.center)),
+    27, 51, 0, // ESC 3 0: no gap between strips.
+  ];
+  for (var top = 0; top < squashed.height; top += 8) {
+    bytes.addAll([27, 42, 1, width % 256, width ~/ 256]);
+    for (var x = 0; x < width; x++) {
+      var column = 0;
+      for (var bit = 0; bit < 8; bit++) {
+        final y = top + bit;
+        if (y < squashed.height && squashed.getPixel(x, y).luminance < 128) {
+          column |= 0x80 >> bit;
+        }
+      }
+      bytes.add(column);
+    }
+    bytes.add(10);
+  }
+  bytes.addAll([27, 50]); // ESC 2: default line spacing.
+  return bytes;
+}
+
 Future<List<int>> _buildPaymentReceiptBytes(
   Generator generator,
   PosOrder order, {
   String? operatorName,
+  required ReceiptLogoFormat logoFormat,
 }) async {
-  final logo = await _loadReceiptLogo();
+  final logo = logoFormat == ReceiptLogoFormat.none
+      ? null
+      : await _loadReceiptLogo();
   final tableLabel = order.tableLabel?.trim();
   final customerName = order.customerName?.trim();
   return [
     ...generator.reset(),
-    if (logo != null) ...generator.image(logo, align: PosAlign.center),
+    if (logo != null) ...receiptLogoBytes(generator, logo, logoFormat),
     ...generator.text(
       'CALON MANTOE',
       styles: const PosStyles(

@@ -5,6 +5,7 @@ import 'package:calon_mantoe/features/cashier/domain/entities/cashier_session.da
 import 'package:calon_mantoe/features/cashier/domain/entities/cashier_session_summary.dart';
 import 'package:calon_mantoe/features/cashier/domain/entities/pos_order.dart';
 import 'package:calon_mantoe/features/cashier/domain/entities/printer_connection.dart';
+import 'package:calon_mantoe/features/cashier/domain/entities/receipt_logo_format.dart';
 import 'package:esc_pos_utils_plus/esc_pos_utils_plus.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
@@ -188,18 +189,40 @@ class BluetoothReceiptPrinter {
     );
   }
 
-  Future<void> printReceipt(PosOrder order, {String? operatorName}) async {
+  Future<void> printReceipt(
+    PosOrder order, {
+    String? operatorName,
+    ReceiptLogoFormat logoFormat = ReceiptLogoFormat.fallback,
+  }) async {
     final profile = await CapabilityProfile.load();
     final generator = Generator(PaperSize.mm58, profile);
     final bytes = await _buildPaymentReceiptBytes(
       generator,
       order,
       operatorName: operatorName,
+      logoFormat: logoFormat,
     );
 
     await _writeBytes(
       bytes,
       failureMessage: 'Gagal mengirim struk ke printer.',
+    );
+  }
+
+  /// Prints the receipt logo in every testable format, numbered, so the
+  /// cashier can pick the one this printer prints cleanly.
+  Future<void> printLogoTest({String? printerName}) async {
+    final logo = await _loadReceiptLogo();
+    if (logo == null) {
+      throw const ReceiptPrinterException('Logo struk tidak terbaca.');
+    }
+    final profile = await CapabilityProfile.load();
+    final generator = Generator(PaperSize.mm58, profile);
+    final bytes = logoTestBytes(generator, logo, printerName: printerName);
+
+    await _writeBytes(
+      bytes,
+      failureMessage: 'Gagal mengirim lembar tes logo ke printer.',
     );
   }
 

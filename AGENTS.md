@@ -33,6 +33,7 @@ Single source of truth for AI agents on this repo. opencode reads this file dire
 | Cek & Sinkronkan | Button in the sync panel: pings the server, refreshes the menu and syncs now, ignoring backoff | `SyncController.syncNow`, `SyncPanel` |
 | Perlu perhatian | Entries the backend rejected or keeps asking to resend (stuck); the cashier can retry or ignore them | `SyncPanel`, `OutboxState.failed`, `OutboxEntry.isStuck` |
 | Cetak Struk / Cetak Pesanan | Customer receipt / kitchen ticket | `PrinterController` |
+| Format logo struk / Cek Logo | How the payment receipt logo is sent to the printer (raster, 24-dot image, 8-dot image, or none), saved per printer from a numbered logo test slip | `ReceiptLogoFormat`, `PrinterController.printLogoTest` |
 | Riwayat | Order history | `HistoryScreen` |
 | Absen Masuk / Pulang | Attendance clock-in (GPS + selfie) / clock-out (GPS) | `AttendanceController` |
 | Stok bahan | Ingredient products (`product_type=ingredient`) and in/out adjustments | `stock` feature |
@@ -121,6 +122,7 @@ Each feature under `lib/features/<feature>/` (`auth`, `cashier`, `products`, `st
 - `BluetoothReceiptPrinter` (`cashier/data/repositories/`) writes in chunks and retries.
 - It falls back to the Android `MethodChannel`s `calon_mantoe/bluetooth_permissions` and `calon_mantoe/native_bluetooth_printer`, implemented in `android/app/src/main/kotlin/com/example/calon_mantoe/MainActivity.kt`.
 - Receipt bytes are built in `bluetooth_receipt_printer/receipt_bytes.dart`.
+- The payment receipt logo uses the format saved for the connected printer (`ReceiptLogoFormat`, kept per Bluetooth address in `kv`). Printers do not report which image command they understand, and one they misread prints as random characters. So connecting an unchecked printer offers a numbered logo test slip (also under Pengaturan › Cek Logo), and the cashier picks the format that printed cleanly. Until then receipts use raster (`GS v 0`).
 
 **API contract**
 - `POS_FLUTTER_API_REFERENCE.md` describes the endpoints, including "Sinkronisasi Offline" (`POST /pos/sync`), which the app uses for sessions, orders and cash movements.
