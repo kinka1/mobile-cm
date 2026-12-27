@@ -133,6 +133,11 @@ Each feature under `lib/features/<feature>/` (`auth`, `cashier`, `products`, `st
 - Receipt bytes are built in `bluetooth_receipt_printer/receipt_bytes.dart`.
 - The payment receipt logo uses the format saved for the connected printer (`ReceiptLogoFormat`, kept per Bluetooth address in `kv`). Printers do not report which image command they understand, and one they misread prints as random characters. So connecting an unchecked printer offers a numbered logo test slip (also under Pengaturan › Cek Logo), and the cashier picks the format that printed cleanly. Until then receipts use raster (`GS v 0`).
 
+**Permissions**
+- On the very first launch, `StartupPermissions` (`lib/core/permissions/`) asks for the camera, location and (Android 12+) Bluetooth in one request, through the `calon_mantoe/app_permissions` MethodChannel in `MainActivity.kt`. This happens before login.
+  - The request is remembered in `kv`, so later launches do not ask again. A request that fails is retried at the next launch.
+- A permission refused there is asked again by the feature that needs it: the printer (`calon_mantoe/bluetooth_permissions`), the attendance location (`geolocator`) and the selfie camera (`image_picker`).
+
 **API contract**
 - `POS_FLUTTER_API_REFERENCE.md` describes the endpoints, including "Sinkronisasi Offline" (`POST /pos/sync`), which the app uses for sessions, orders and cash movements.
 - `POS_CART_SYNC_ITEMS_API.md` covers the sync (replace) mode for cart items, and `POS_CART_BULK_ITEMS_API.md` covers the bulk (add) mode.

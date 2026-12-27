@@ -7,6 +7,7 @@ import 'package:calon_mantoe/app/app.dart';
 import 'package:calon_mantoe/core/database/database_providers.dart';
 import 'package:calon_mantoe/core/network/api_client.dart';
 import 'package:calon_mantoe/core/network/api_exception.dart';
+import 'package:calon_mantoe/core/permissions/startup_permissions.dart';
 import 'package:calon_mantoe/core/network/network_providers.dart';
 import 'package:calon_mantoe/core/storage/storage_providers.dart';
 import 'package:calon_mantoe/core/storage/token_storage.dart';
@@ -1021,6 +1022,30 @@ void main() {
     expect(repository.lastCashMovementAmount, 50000);
     expect(repository.lastCashMovementCategory, 'Deposit');
     expect(repository.lastCashMovementDescription, 'Tambah modal kas');
+  });
+
+  testWidgets('opening the app asks for the startup permissions', (
+    tester,
+  ) async {
+    final permissions = _FakeStartupPermissions();
+    await tester.pumpWidget(
+      _testApp(authenticated: false, startupPermissions: permissions),
+    );
+    await tester.pumpAndSettle();
+
+    expect(permissions.calls, 1);
+  });
+
+  testWidgets('a signed-in cashier is asked once per app start', (
+    tester,
+  ) async {
+    final permissions = _FakeStartupPermissions();
+    await tester.pumpWidget(_testApp(startupPermissions: permissions));
+    await tester.pumpAndSettle();
+    await tester.pump(const Duration(seconds: 30));
+    await tester.pumpAndSettle();
+
+    expect(permissions.calls, 1);
   });
 
   group('menu version check', () {
@@ -3753,9 +3778,13 @@ Widget _testApp({
   List<PrinterDevice>? pairedPrinters,
   _FakeServerHistoryImporter? serverHistoryImporter,
   _FakeMenuCacheRefresher? menuCacheRefresher,
+  _FakeStartupPermissions? startupPermissions,
 }) {
   return ProviderScope(
     overrides: [
+      startupPermissionsProvider.overrideWithValue(
+        startupPermissions ?? _FakeStartupPermissions(),
+      ),
       serverHistoryImporterProvider.overrideWithValue(
         serverHistoryImporter ?? _FakeServerHistoryImporter(),
       ),
@@ -4589,6 +4618,17 @@ class _FakeSyncController extends SyncController {
     attentionCalls++;
     return attentionEntries;
   }
+}
+
+/// Counts the first-launch permission requests instead of asking Android.
+class _FakeStartupPermissions implements StartupPermissions {
+  int calls = 0;
+
+  @override
+  Future<void> requestOnFirstLaunch() async => calls++;
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
 /// Stands in for the server history import; by default nothing comes in.

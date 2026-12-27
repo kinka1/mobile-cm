@@ -18,10 +18,13 @@ import java.util.UUID
 class MainActivity : FlutterActivity() {
     private val bluetoothPermissionChannel = "calon_mantoe/bluetooth_permissions"
     private val nativePrinterChannel = "calon_mantoe/native_bluetooth_printer"
+    private val appPermissionChannel = "calon_mantoe/app_permissions"
     private val bluetoothPermissionRequestCode = 4120
+    private val startupPermissionRequestCode = 4121
     private val sppUuid = UUID.fromString("00001101-0000-1000-8000-00805f9b34fb")
     private val printerLogTag = "NativeBtPrinter"
     private var pendingBluetoothPermissionResult: MethodChannel.Result? = null
+    private var pendingStartupPermissionResult: MethodChannel.Result? = null
     private var printerSocket: BluetoothSocket? = null
     private var printerName: String? = null
     private var printerAddress: String? = null
@@ -35,6 +38,15 @@ class MainActivity : FlutterActivity() {
         ).setMethodCallHandler { call, result ->
             when (call.method) {
                 "requestBluetooth" -> requestBluetoothPermissions(result)
+                else -> result.notImplemented()
+            }
+        }
+        MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            appPermissionChannel,
+        ).setMethodCallHandler { call, result ->
+            when (call.method) {
+                "requestStartup" -> requestStartupPermissions(result)
                 else -> result.notImplemented()
             }
         }
@@ -98,19 +110,70 @@ class MainActivity : FlutterActivity() {
         )
     }
 
+    /**
+     * What the cashier needs, asked once on the first launch: the camera
+     * (attendance selfie), location (attendance) and, from Android 12,
+     * Bluetooth (receipt printer). Older Android grants Bluetooth at install.
+     */
+    private fun startupPermissions(): List<String> {
+        val permissions = mutableListOf(
+            Manifest.permission.CAMERA,
+            Manifest.permission.ACCESS_FINE_LOCATION,
+            Manifest.permission.ACCESS_COARSE_LOCATION,
+        )
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            permissions += Manifest.permission.BLUETOOTH_CONNECT
+            permissions += Manifest.permission.BLUETOOTH_SCAN
+        }
+        return permissions
+    }
+
+    private fun isGranted(permission: String): Boolean =
+        ContextCompat.checkSelfPermission(this, permission) ==
+            PackageManager.PERMISSION_GRANTED
+
+    private fun startupPermissionState(): Map<String, Boolean> =
+        startupPermissions().associateWith { isGranted(it) }
+
+    /**
+     * Asks for the startup permissions not granted yet, in one request, and
+     * answers with whether each one is granted.
+     */
+    private fun requestStartupPermissions(result: MethodChannel.Result) {
+        val missing = startupPermissions().filterNot { isGranted(it) }
+        if (missing.isEmpty()) {
+            result.success(startupPermissionState())
+            return
+        }
+
+        pendingStartupPermissionResult?.success(startupPermissionState())
+        pendingStartupPermissionResult = result
+        ActivityCompat.requestPermissions(
+            this,
+            missing.toTypedArray(),
+            startupPermissionRequestCode,
+        )
+    }
+
     override fun onRequestPermissionsResult(
         requestCode: Int,
         permissions: Array<out String>,
         grantResults: IntArray,
     ) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        if (requestCode != bluetoothPermissionRequestCode) return
-
-        val granted = grantResults.isNotEmpty() && grantResults.all { result ->
-            result == PackageManager.PERMISSION_GRANTED
+        when (requestCode) {
+            bluetoothPermissionRequestCode -> {
+                val granted = grantResults.isNotEmpty() && grantResults.all { result ->
+                    result == PackageManager.PERMISSION_GRANTED
+                }
+                pendingBluetoothPermissionResult?.success(granted)
+                pendingBluetoothPermissionResult = null
+            }
+            startupPermissionRequestCode -> {
+                pendingStartupPermissionResult?.success(startupPermissionState())
+                pendingStartupPermissionResult = null
+            }
         }
-        pendingBluetoothPermissionResult?.success(granted)
-        pendingBluetoothPermissionResult = null
     }
 
     private fun pairedPrinterDevices(result: MethodChannel.Result) {
