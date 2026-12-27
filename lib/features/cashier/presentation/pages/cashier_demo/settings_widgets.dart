@@ -44,7 +44,6 @@ class _PrinterStatusCard extends StatelessWidget {
     required this.connection,
     required this.loading,
     required this.onDisconnect,
-    required this.onSimpleTestPrint,
     required this.onTestPrint,
     required this.logoFormat,
     required this.onCheckLogo,
@@ -54,7 +53,6 @@ class _PrinterStatusCard extends StatelessWidget {
   final PrinterConnection? connection;
   final bool loading;
   final VoidCallback? onDisconnect;
-  final VoidCallback? onSimpleTestPrint;
   final VoidCallback? onTestPrint;
 
   /// Logo format saved for the connected printer; null when unchecked.
@@ -141,12 +139,6 @@ class _PrinterStatusCard extends StatelessWidget {
             spacing: 12,
             runSpacing: 12,
             children: [
-              FilledButton.icon(
-                onPressed: loading ? null : onSimpleTestPrint,
-                icon: const Icon(Icons.text_snippet_outlined),
-                label: const Text('Test Simple'),
-                style: FilledButton.styleFrom(backgroundColor: AppColors.green),
-              ),
               FilledButton.icon(
                 onPressed: loading ? null : onTestPrint,
                 icon: const Icon(Icons.receipt_long_outlined),
@@ -305,7 +297,7 @@ class _PrinterHelpCard extends StatelessWidget {
             'Jika printer sudah pernah terhubung ke HP lain, putuskan dari HP tersebut.',
           ),
           _HelpText(
-            'Tekan Refresh, pilih printer, lalu gunakan Test Simple sebelum Test Struk.',
+            'Tekan Refresh, pilih printer, lalu tekan Test Struk untuk mencetak contoh struk pembayaran.',
           ),
         ],
       ),

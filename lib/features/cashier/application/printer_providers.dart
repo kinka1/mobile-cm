@@ -138,14 +138,13 @@ class PrinterController extends AsyncNotifier<PrinterConnection> {
     ref.invalidate(printerHardwareStatusProvider);
   }
 
-  Future<void> printTest() async {
-    await ref.read(bluetoothReceiptPrinterProvider).printTest();
-    ref.invalidateSelf();
-    ref.invalidate(printerHardwareStatusProvider);
-  }
-
-  Future<void> printSimpleTest() async {
-    await ref.read(bluetoothReceiptPrinterProvider).printSimpleTest();
+  /// Prints a sample payment receipt, with the logo in the format saved for
+  /// the connected printer, so the test shows what customers will get.
+  Future<void> printTest({String? operatorName}) async {
+    final logoFormat = await savedLogoFormat() ?? ReceiptLogoFormat.fallback;
+    await ref
+        .read(bluetoothReceiptPrinterProvider)
+        .printTest(operatorName: operatorName, logoFormat: logoFormat);
     ref.invalidateSelf();
     ref.invalidate(printerHardwareStatusProvider);
   }

@@ -1,33 +1,53 @@
 part of '../bluetooth_receipt_printer.dart';
 
-List<int> _buildTestPrintBytes(Generator generator) {
-  return [
-    ...generator.reset(),
-    ...generator.text(
-      'CALON MANTOE',
-      styles: const PosStyles(
-        align: PosAlign.center,
-        bold: true,
-        height: PosTextSize.size2,
-        width: PosTextSize.size2,
-      ),
-    ),
-    ...generator.text(
-      'TEST PRINTER',
-      styles: const PosStyles(align: PosAlign.center, bold: true),
-    ),
-    ...generator.hr(),
-    ...generator.text('Printer thermal siap digunakan.'),
-    ...generator.text(
-      'Tanggal: ${_formatDateTime(DateTime.now().toIso8601String())}',
-    ),
-    ...generator.feed(3),
-  ];
+/// The Test Struk slip: a payment receipt built exactly like a real one,
+/// with sample items, the [logoFormat] of the connected printer and a
+/// closing that marks it as a test, so it is never taken for a sale.
+Future<List<int>> sampleReceiptBytes(
+  Generator generator, {
+  String? operatorName,
+  required ReceiptLogoFormat logoFormat,
+  required DateTime printedAt,
+}) {
+  return _buildPaymentReceiptBytes(
+    generator,
+    _sampleReceiptOrder(printedAt),
+    operatorName: operatorName,
+    logoFormat: logoFormat,
+    closing: const ['STRUK TES PRINTER', 'BUKAN BUKTI PEMBAYARAN'],
+  );
 }
 
-Uint8List _buildSimpleTestBytes() {
-  return Uint8List.fromList(
-    'TEST WOYA WP58D\nCALON MANTOE\nPrinter siap digunakan.\n\n\n'.codeUnits,
+PosOrder _sampleReceiptOrder(DateTime printedAt) {
+  return PosOrder(
+    id: 0,
+    orderNumber: 'CONTOH',
+    subtotal: 63000,
+    discount: 0,
+    totalAmount: 63000,
+    paymentMethod: 'cash',
+    paymentStatus: 'paid',
+    orderStatus: 'preparing',
+    amountPaid: 100000,
+    changeAmount: 37000,
+    createdAt: printedAt.toUtc().toIso8601String(),
+    details: const [
+      PosOrderItem(
+        productId: 0,
+        productName: 'Matcha OG',
+        quantity: 2,
+        unitPrice: 18000,
+        subtotal: 36000,
+      ),
+      PosOrderItem(
+        productId: 0,
+        productName: 'Butterscotch',
+        quantity: 1,
+        unitPrice: 22000,
+        subtotal: 27000,
+        modifiers: [PosModifier(id: 0, name: 'Extra Shot', priceDelta: 5000)],
+      ),
+    ],
   );
 }
 
@@ -150,6 +170,7 @@ Future<List<int>> _buildPaymentReceiptBytes(
   PosOrder order, {
   String? operatorName,
   required ReceiptLogoFormat logoFormat,
+  List<String> closing = const ['Terima kasih'],
 }) async {
   final logo = logoFormat == ReceiptLogoFormat.none
       ? null
@@ -220,10 +241,8 @@ Future<List<int>> _buildPaymentReceiptBytes(
       _formatRupiah(order.changeAmount ?? 0),
     ),
     ...generator.hr(),
-    ...generator.text(
-      'Terima kasih',
-      styles: const PosStyles(align: PosAlign.center),
-    ),
+    for (final line in closing)
+      ...generator.text(line, styles: const PosStyles(align: PosAlign.center)),
     ...generator.feed(3),
   ];
 }

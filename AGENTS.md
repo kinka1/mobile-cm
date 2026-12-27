@@ -132,6 +132,7 @@ Each feature under `lib/features/<feature>/` (`auth`, `cashier`, `products`, `at
   - Socket work (connect, disconnect, write) runs on one background printer thread and answers on the main thread. A printer that does not answer blocks for seconds per mode; on the main thread that froze the app until Android closed it.
   - `bluetooth_classic` is not used to connect, for the same reason: it opens its socket on the main thread. It still lists paired printers.
 - Receipt bytes are built in `bluetooth_receipt_printer/receipt_bytes.dart`.
+- Test Struk (Pengaturan) prints a sample payment receipt with the same builder, the printer's saved logo format and the signed-in cashier as operator, closed by "STRUK TES PRINTER / BUKAN BUKTI PEMBAYARAN" instead of "Terima kasih".
 - The payment receipt logo uses the format saved for the connected printer (`ReceiptLogoFormat`, kept per Bluetooth address in `kv`). Printers do not report which image command they understand, and one they misread prints as random characters. So connecting an unchecked printer offers a numbered logo test slip (also under Pengaturan › Cek Logo), and the cashier picks the format that printed cleanly. Until then receipts use raster (`GS v 0`).
 
 **Permissions**

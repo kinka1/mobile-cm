@@ -3214,6 +3214,21 @@ void main() {
       expect(printer.logoFormats, isEmpty);
     });
 
+    testWidgets('Test Struk prints for the signed-in cashier, no Test Simple', (
+      tester,
+    ) async {
+      final printer = _FakePrinterController();
+      await _openPrinterSettings(tester, printer: printer, paired: const []);
+
+      expect(find.text('Test Simple'), findsNothing);
+      await tester.ensureVisible(find.text('Test Struk'));
+      await tester.tap(find.text('Test Struk'));
+      await tester.pumpAndSettle();
+
+      expect(printer.testReceiptOperators, ['Kasir Test']);
+      expect(find.text('Contoh struk dikirim ke printer.'), findsOneWidget);
+    });
+
     testWidgets('Cek Logo prints the test sheet and Tidak ada saves no-logo', (
       tester,
     ) async {
@@ -4190,6 +4205,7 @@ class _FakePrinterController extends PrinterController {
   /// Thrown by [printLogoTest] when set.
   final Object? logoTestError;
   int logoTestCount = 0;
+  final testReceiptOperators = <String?>[];
   PrinterDevice? _connectedDevice;
   String? lastReceiptOrderNumber;
   int? lastCashSummarySessionId;
@@ -4231,6 +4247,11 @@ class _FakePrinterController extends PrinterController {
     final connection = await future;
     logoFormats[connection.address!] = format;
     ref.invalidateSelf();
+  }
+
+  @override
+  Future<void> printTest({String? operatorName}) async {
+    testReceiptOperators.add(operatorName);
   }
 
   @override

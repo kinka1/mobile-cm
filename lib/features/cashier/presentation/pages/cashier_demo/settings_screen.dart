@@ -35,9 +35,6 @@ class SettingsScreen extends ConsumerWidget {
                         onDisconnect: printerConnection?.connected == true
                             ? () => _disconnectPrinter(context, ref)
                             : null,
-                        onSimpleTestPrint: printerConnection?.connected == true
-                            ? () => _simpleTestPrint(context, ref)
-                            : null,
                         onTestPrint: printerConnection?.connected == true
                             ? () => _testPrint(context, ref)
                             : null,
@@ -147,26 +144,14 @@ class SettingsScreen extends ConsumerWidget {
   }
 
   Future<void> _testPrint(BuildContext context, WidgetRef ref) async {
+    final operatorName = ref.read(authControllerProvider).value?.user?.name;
     try {
-      await ref.read(printerControllerProvider.notifier).printTest();
+      await ref
+          .read(printerControllerProvider.notifier)
+          .printTest(operatorName: operatorName);
       if (!context.mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Test print dikirim ke printer.')),
-      );
-    } catch (error) {
-      if (!context.mounted) return;
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(error.toString())));
-    }
-  }
-
-  Future<void> _simpleTestPrint(BuildContext context, WidgetRef ref) async {
-    try {
-      await ref.read(printerControllerProvider.notifier).printSimpleTest();
-      if (!context.mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Test simple dikirim ke printer.')),
+        const SnackBar(content: Text('Contoh struk dikirim ke printer.')),
       );
     } catch (error) {
       if (!context.mounted) return;

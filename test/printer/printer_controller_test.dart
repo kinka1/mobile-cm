@@ -52,6 +52,31 @@ void main() {
     },
   );
 
+  test('test receipt uses the saved format and the given operator', () async {
+    final printer = _FakeReceiptPrinter(_connected(address: 'AA'));
+    final formats = _MemoryLogoFormatRepository()
+      ..formats['AA'] = ReceiptLogoFormat.bitImage24;
+    final container = _container(printer, formats);
+    await container.read(printerControllerProvider.future);
+
+    await container
+        .read(printerControllerProvider.notifier)
+        .printTest(operatorName: 'Rina');
+
+    expect(printer.lastTestLogoFormat, ReceiptLogoFormat.bitImage24);
+    expect(printer.lastTestOperatorName, 'Rina');
+  });
+
+  test('test receipt uses raster for a printer never checked', () async {
+    final printer = _FakeReceiptPrinter(_connected(address: 'AA'));
+    final container = _container(printer, _MemoryLogoFormatRepository());
+    await container.read(printerControllerProvider.future);
+
+    await container.read(printerControllerProvider.notifier).printTest();
+
+    expect(printer.lastTestLogoFormat, ReceiptLogoFormat.raster);
+  });
+
   test('needsLogoCheck is true until a format is saved', () async {
     final printer = _FakeReceiptPrinter(_connected(address: 'AA'));
     final formats = _MemoryLogoFormatRepository();
@@ -164,6 +189,8 @@ class _FakeReceiptPrinter implements BluetoothReceiptPrinter {
 
   PrinterConnection connection;
   ReceiptLogoFormat? lastLogoFormat;
+  ReceiptLogoFormat? lastTestLogoFormat;
+  String? lastTestOperatorName;
   final logoTestPrinterNames = <String?>[];
 
   @override
@@ -196,6 +223,15 @@ class _FakeReceiptPrinter implements BluetoothReceiptPrinter {
     ReceiptLogoFormat logoFormat = ReceiptLogoFormat.fallback,
   }) async {
     lastLogoFormat = logoFormat;
+  }
+
+  @override
+  Future<void> printTest({
+    String? operatorName,
+    ReceiptLogoFormat logoFormat = ReceiptLogoFormat.fallback,
+  }) async {
+    lastTestLogoFormat = logoFormat;
+    lastTestOperatorName = operatorName;
   }
 
   @override

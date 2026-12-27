@@ -3,6 +3,7 @@ import 'package:calon_mantoe/core/debug/app_logger.dart';
 import 'package:calon_mantoe/features/cashier/domain/entities/cash_movement.dart';
 import 'package:calon_mantoe/features/cashier/domain/entities/cashier_session.dart';
 import 'package:calon_mantoe/features/cashier/domain/entities/cashier_session_summary.dart';
+import 'package:calon_mantoe/features/cashier/domain/entities/pos_modifier.dart';
 import 'package:calon_mantoe/features/cashier/domain/entities/pos_order.dart';
 import 'package:calon_mantoe/features/cashier/domain/entities/printer_connection.dart';
 import 'package:calon_mantoe/features/cashier/domain/entities/receipt_logo_format.dart';
@@ -171,19 +172,23 @@ class BluetoothReceiptPrinter {
     _connection = const PrinterConnection.none();
   }
 
-  Future<void> printTest() async {
+  /// Prints a sample payment receipt (see [sampleReceiptBytes]).
+  Future<void> printTest({
+    String? operatorName,
+    ReceiptLogoFormat logoFormat = ReceiptLogoFormat.fallback,
+  }) async {
     final profile = await CapabilityProfile.load();
     final generator = Generator(PaperSize.mm58, profile);
-    final bytes = _buildTestPrintBytes(generator);
+    final bytes = await sampleReceiptBytes(
+      generator,
+      operatorName: operatorName,
+      logoFormat: logoFormat,
+      printedAt: DateTime.now(),
+    );
 
-    await _writeBytes(bytes, failureMessage: 'Gagal mengirim test print.');
-  }
-
-  Future<void> printSimpleTest() async {
-    final bytes = _buildSimpleTestBytes();
     await _writeBytes(
       bytes,
-      failureMessage: 'Gagal mengirim test simple ke printer.',
+      failureMessage: 'Gagal mengirim struk tes ke printer.',
     );
   }
 
