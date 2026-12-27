@@ -194,5 +194,4 @@ Future<void> _switchStore(WidgetRef ref, {required AuthStore store}) async {
   ref.invalidate(posCategoriesProvider);
   ref.invalidate(posMenuProductsProvider);
   ref.invalidate(posOrdersProvider);
-  ref.invalidate(stockReportProvider);
 }

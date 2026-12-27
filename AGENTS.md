@@ -36,7 +36,6 @@ Single source of truth for AI agents on this repo. opencode reads this file dire
 | Format logo struk / Cek Logo | How the payment receipt logo is sent to the printer (raster, 24-dot image, 8-dot image, or none), saved per printer from a numbered logo test slip | `ReceiptLogoFormat`, `PrinterController.printLogoTest` |
 | Riwayat | Order history | `HistoryScreen` |
 | Absen Masuk / Pulang | Attendance clock-in (GPS + selfie) / clock-out (GPS) | `AttendanceController` |
-| Stok bahan | Ingredient products (`product_type=ingredient`) and in/out adjustments | `stock` feature |
 | Produk menu | Menu products (`product_type=menu`): CRUD, soft delete, restore | `products` feature |
 
 ## 3. Business rules
@@ -78,7 +77,7 @@ Feature-first Clean Architecture with Riverpod. Dependency direction:
 presentation -> application -> domain <- data        core <- (everything)
 ```
 
-Each feature under `lib/features/<feature>/` (`auth`, `cashier`, `products`, `stock`, `attendance`, `sync`) has these layers:
+Each feature under `lib/features/<feature>/` (`auth`, `cashier`, `products`, `attendance`, `sync`) has these layers:
 
 | Layer | Contents |
 |---|---|

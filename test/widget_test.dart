@@ -55,10 +55,6 @@ import 'package:calon_mantoe/features/products/application/menu_product_provider
 import 'package:calon_mantoe/features/products/data/repositories/api_menu_product_repository.dart';
 import 'package:calon_mantoe/features/products/domain/entities/menu_product.dart';
 import 'package:calon_mantoe/features/products/domain/repositories/menu_product_repository.dart';
-import 'package:calon_mantoe/features/stock/application/stock_providers.dart';
-import 'package:calon_mantoe/features/stock/domain/entities/stock_item.dart';
-import 'package:calon_mantoe/features/stock/domain/entities/stock_transaction.dart';
-import 'package:calon_mantoe/features/stock/domain/repositories/stock_repository.dart';
 import 'package:calon_mantoe/features/sync/application/sync_providers.dart';
 import 'package:calon_mantoe/features/sync/domain/entities/outbox_entry.dart';
 import 'package:calon_mantoe/features/sync/domain/entities/sync_state.dart';
@@ -1218,6 +1214,43 @@ void main() {
     });
   });
 
+  testWidgets('the tablet sidebar has no Stock entry', (tester) async {
+    tester.view.physicalSize = const Size(1200, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(_testApp());
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Buka sidebar'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Absen'), findsOneWidget);
+    expect(find.text('Stock'), findsNothing);
+  });
+
+  testWidgets('the phone drawer has no Stock entry', (tester) async {
+    tester.view.physicalSize = const Size(420, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(_testApp());
+    await tester.pumpAndSettle();
+    tester.state<ScaffoldState>(find.byType(Scaffold).first).openDrawer();
+    await tester.pumpAndSettle();
+
+    final drawer = find.byType(Drawer);
+    expect(
+      find.descendant(of: drawer, matching: find.text('Absen')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: drawer, matching: find.text('Stock')),
+      findsNothing,
+    );
+  });
+
   testWidgets('desktop sidebar navigates and toggles', (tester) async {
     tester.view.physicalSize = const Size(1200, 800);
     tester.view.devicePixelRatio = 1;
@@ -1240,71 +1273,9 @@ void main() {
     expect(find.text('Absen Masuk'), findsOneWidget);
     expect(find.text('Absen Pulang'), findsOneWidget);
 
-    await tester.tap(find.byIcon(Icons.inventory_2_outlined).first);
-    await tester.pumpAndSettle();
-    expect(find.text('Matcha Powder'), findsOneWidget);
-    expect(find.text('Sisa 75 gram'), findsOneWidget);
-    expect(find.text('Bahan Baku'), findsOneWidget);
-    expect(find.text('Stok Rendah'), findsWidgets);
-
-    await tester.tap(find.text('Tambah'));
-    await tester.pumpAndSettle();
-    expect(find.text('Tambah Stock'), findsOneWidget);
-
-    await tester.tap(find.text('Batal'));
-    await tester.pumpAndSettle();
-
     await tester.tap(find.byTooltip('Buka sidebar'));
     await tester.pumpAndSettle();
     expect(find.byTooltip('Tutup sidebar'), findsOneWidget);
-  });
-
-  testWidgets('adds ingredient from stock page', (tester) async {
-    tester.view.physicalSize = const Size(1200, 800);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.resetPhysicalSize);
-    addTearDown(tester.view.resetDevicePixelRatio);
-    final stockRepository = _FakeStockRepository();
-
-    await tester.pumpWidget(_testApp(stockRepository: stockRepository));
-    await tester.pumpAndSettle();
-
-    await tester.tap(find.byIcon(Icons.inventory_2_outlined).first);
-    await tester.pumpAndSettle();
-
-    await tester.tap(find.text('Tambah Ingredient'));
-    await tester.pumpAndSettle();
-
-    await tester.enterText(
-      find.widgetWithText(TextField, 'Nama bahan'),
-      'Gula Aren',
-    );
-    await tester.pumpAndSettle();
-    await tester.tap(find.byType(DropdownButtonFormField<int>));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Bahan Baku').last);
-    await tester.pumpAndSettle();
-    await tester.enterText(
-      find.widgetWithText(TextField, 'Stok saat ini'),
-      '12',
-    );
-    await tester.pumpAndSettle();
-
-    await tester.tap(
-      find.descendant(of: find.byType(Dialog), matching: find.text('Simpan')),
-    );
-    await tester.pumpAndSettle();
-
-    expect(stockRepository.lastCreatedProductName, 'Gula Aren');
-    expect(stockRepository.lastCreatedStoreId, 1);
-    expect(stockRepository.lastCreatedCategoryId, 8);
-    expect(stockRepository.lastCreatedUnitOfMeasure, 'gram');
-    expect(stockRepository.lastCreatedCurrentStock, 12);
-    expect(
-      stockRepository.lastCreatedSku?.startsWith('ING-1-GULA-AREN-'),
-      true,
-    );
-    expect(find.text('Ingredient berhasil ditambahkan.'), findsOneWidget);
   });
 
   testWidgets('opens product page from cart pane shortcut', (tester) async {
@@ -2303,8 +2274,9 @@ void main() {
     final sync = _FakeSyncController();
     await tester.pumpWidget(_testApp(syncController: sync));
     await tester.pumpAndSettle();
-    await tester.tap(find.byIcon(Icons.inventory_2_outlined).first);
+    await tester.tap(find.byIcon(Icons.access_time).first);
     await tester.pumpAndSettle();
+    expect(find.text('Absen Masuk'), findsOneWidget);
 
     expect(sync.buildCount, 1);
   });
@@ -2543,7 +2515,7 @@ void main() {
   });
 
   for (final width in [600.0, 800.0]) {
-    testWidgets('stock, absen and struk bars do not overflow at $width px', (
+    testWidgets('absen and struk bars do not overflow at $width px', (
       tester,
     ) async {
       tester.view.physicalSize = Size(width, 900);
@@ -2574,10 +2546,6 @@ void main() {
         await tester.tap(find.text(label).last);
         await tester.pumpAndSettle();
       }
-
-      await openFromDrawer('Stock');
-      expect(find.text('Stock'), findsWidgets);
-      expect(tester.takeException(), isNull);
 
       await openFromDrawer('Absen');
       expect(tester.takeException(), isNull);
@@ -3770,7 +3738,6 @@ Widget _testApp({
   CashierSessionRepository? cashierSessionRepository,
   MenuRepository? menuRepository,
   MenuProductRepository? menuProductRepository,
-  StockRepository? stockRepository,
   PrinterController? printerController,
   _FakeSyncController? syncController,
   _FakeAuthRepository? authRepository,
@@ -3816,9 +3783,6 @@ Widget _testApp({
       ),
       attendanceRepositoryProvider.overrideWith(
         (ref) => _FakeAttendanceRepository(),
-      ),
-      stockRepositoryProvider.overrideWith(
-        (ref) => stockRepository ?? _FakeStockRepository(),
       ),
       menuRepositoryProvider.overrideWith(
         (ref) => menuRepository ?? _FakeMenuRepository(),
@@ -4072,125 +4036,6 @@ class _FakeAttendanceRepository implements AttendanceRepository {
       notes: notes,
       employeeName: 'Kasir Test',
       storeName: 'Calon Mantu Main Store',
-    );
-  }
-}
-
-class _FakeStockRepository implements StockRepository {
-  int? lastCreatedStoreId;
-  String? lastCreatedProductName;
-  String? lastCreatedSku;
-  int? lastCreatedCategoryId;
-  String? lastCreatedUnitOfMeasure;
-  double? lastCreatedCurrentStock;
-
-  @override
-  Future<StockResult> getStockReport({
-    int? storeId,
-    int? categoryId,
-    int? productId,
-    bool? lowStockOnly,
-    String? search,
-    int page = 1,
-    int perPage = 15,
-  }) async {
-    var items = [
-      const StockItem(
-        productId: 10,
-        productName: 'Matcha Powder',
-        sku: 'JERUCHA-ING-MATCHA-POWDER',
-        storeId: 1,
-        storeName: 'Calon Mantu Main Store',
-        categoryId: 8,
-        categoryName: 'Bahan Baku',
-        unitOfMeasure: 'gram',
-        minimumStock: 80,
-        stockInTotal: 100,
-        stockOutTotal: 25,
-        currentStock: 75,
-        costPrice: 0,
-        productType: 'ingredient',
-        isLowStock: true,
-        lastTransactionDate: '2026-08-01 10:30:00',
-      ),
-    ];
-    if (lowStockOnly == true) {
-      items = items.where((item) => item.isLowStock).toList(growable: false);
-    }
-    if (search != null && search.isNotEmpty) {
-      final normalized = search.toLowerCase();
-      items = items
-          .where((item) => item.productName.toLowerCase().contains(normalized))
-          .toList(growable: false);
-    }
-    return StockResult(
-      items: items,
-      currentPage: page,
-      lastPage: 1,
-      perPage: perPage,
-      total: items.length,
-    );
-  }
-
-  @override
-  Future<StockTransaction> createStockTransaction({
-    required int productId,
-    int? storeId,
-    required String transactionType,
-    required double quantity,
-    String referenceType = 'adjustment',
-    int? referenceId,
-    int? employeeId,
-    String? notes,
-    String? transactionDate,
-  }) async {
-    return StockTransaction(
-      id: 9,
-      storeId: storeId ?? 1,
-      productId: productId,
-      transactionType: transactionType,
-      quantity: quantity,
-      referenceType: referenceType,
-      referenceId: referenceId,
-      employeeId: employeeId,
-      notes: notes,
-      transactionDate: transactionDate ?? '2026-08-01T10:10:00.000000Z',
-      createdAt: '2026-08-01T10:10:00.000000Z',
-    );
-  }
-
-  @override
-  Future<StockItem> createIngredient({
-    required int storeId,
-    required String productName,
-    required String sku,
-    required int categoryId,
-    required String unitOfMeasure,
-    required double currentStock,
-    double minimumStock = 0,
-    double costPrice = 0,
-    String? description,
-  }) async {
-    lastCreatedStoreId = storeId;
-    lastCreatedProductName = productName;
-    lastCreatedSku = sku;
-    lastCreatedCategoryId = categoryId;
-    lastCreatedUnitOfMeasure = unitOfMeasure;
-    lastCreatedCurrentStock = currentStock;
-    return StockItem(
-      productId: 11,
-      productName: productName,
-      sku: sku,
-      storeId: storeId,
-      categoryId: categoryId,
-      categoryName: 'Bahan Baku',
-      unitOfMeasure: unitOfMeasure,
-      minimumStock: minimumStock,
-      currentStock: currentStock,
-      costPrice: costPrice,
-      productType: 'ingredient',
-      stockInTotal: currentStock,
-      stockOutTotal: 0,
     );
   }
 }

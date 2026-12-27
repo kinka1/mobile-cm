@@ -13,7 +13,6 @@ enum CashierScreen {
   soldProducts,
   products,
   attendance,
-  stock,
   settings,
 }
 
@@ -94,13 +93,6 @@ class _SideMenu extends StatelessWidget {
                     expanded: expanded,
                     selected: selected == CashierScreen.attendance,
                     onTap: () => onSelected(CashierScreen.attendance),
-                  ),
-                  _MenuButton(
-                    icon: Icons.inventory_2_outlined,
-                    label: 'Stock',
-                    expanded: expanded,
-                    selected: selected == CashierScreen.stock,
-                    onTap: () => onSelected(CashierScreen.stock),
                   ),
                   _MenuButton(
                     icon: Icons.settings_outlined,
@@ -269,12 +261,6 @@ class _DemoDrawer extends ConsumerWidget {
               icon: Icons.access_time,
               selected: selected == CashierScreen.attendance,
               onTap: () => _select(context, CashierScreen.attendance),
-            ),
-            _DrawerTile(
-              title: 'Stock',
-              icon: Icons.inventory_2_outlined,
-              selected: selected == CashierScreen.stock,
-              onTap: () => _select(context, CashierScreen.stock),
             ),
             _DrawerTile(
               title: 'Setting',

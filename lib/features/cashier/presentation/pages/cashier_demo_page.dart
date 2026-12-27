@@ -27,13 +27,11 @@ import 'package:calon_mantoe/features/cashier/domain/entities/product_category.d
 import 'package:calon_mantoe/features/cashier/domain/entities/receipt_logo_format.dart';
 import 'package:calon_mantoe/features/cashier/domain/entities/text_limits.dart';
 import 'package:calon_mantoe/features/products/presentation/pages/product_management_page.dart';
-import 'package:calon_mantoe/features/stock/presentation/pages/stock_page.dart';
 import 'package:calon_mantoe/features/sync/application/pending_sync_guard.dart';
 import 'package:calon_mantoe/features/sync/application/sync_providers.dart';
 import 'package:calon_mantoe/features/sync/domain/entities/sync_state.dart';
 import 'package:calon_mantoe/features/sync/presentation/sync_panel.dart';
 import 'package:calon_mantoe/features/sync/presentation/sync_status_indicator.dart';
-import 'package:calon_mantoe/features/stock/application/stock_providers.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -288,7 +286,6 @@ class _CashierDemoPageState extends ConsumerState<CashierDemoPage>
                 onBack: () => _open(CashierScreen.transaction),
               ),
               CashierScreen.attendance => const AttendancePage(),
-              CashierScreen.stock => const StockPage(),
               CashierScreen.settings => const SettingsScreen(),
             },
           ),
