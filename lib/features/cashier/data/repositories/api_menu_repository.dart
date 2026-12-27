@@ -57,6 +57,26 @@ class ApiMenuRepository implements MenuRepository {
     return (items: paged?.data ?? const [], lastPage: paged?.lastPage ?? 1);
   }
 
+  /// The server's version of the store's menu (`GET /pos/menu/version`). It
+  /// changes whenever the menu, its categories or its modifiers change.
+  /// Null when the server has no such endpoint yet (404) or gives no
+  /// version, so the caller refreshes the menu another way.
+  Future<String?> getMenuVersion({required int storeId}) async {
+    final Map<String, dynamic> responseJson;
+    try {
+      responseJson = await _apiClient.getJson(
+        '/pos/menu/version',
+        queryParameters: {'store_id': storeId},
+      );
+    } on ApiException catch (error) {
+      if (error.statusCode == 404) return null;
+      rethrow;
+    }
+    final data = responseJson['data'];
+    final version = data is Map<String, dynamic> ? data['version'] : null;
+    return version is String && version.isNotEmpty ? version : null;
+  }
+
   @override
   Future<List<ProductCategory>> getCategories({required int storeId}) async {
     final responseJson = await _apiClient.getJson(

@@ -15,13 +15,17 @@ class MenuCacheStore {
 
   static String _refreshedAtKey(int storeId) => 'menu_refreshed_at:$storeId';
 
+  static String _versionKey(int storeId) => 'menu_version:$storeId';
+
   /// Replaces the store's cached menu in one transaction. `sort` is the
-  /// server order index.
+  /// server order index. [version] is the server's menu version the menu
+  /// was downloaded at; null when the server gave none.
   Future<void> replace({
     required int storeId,
     required List<Map<String, dynamic>> products,
     required List<ProductCategory> categories,
     required DateTime now,
+    String? version,
   }) {
     return _local.transaction((txn) async {
       await txn.delete(
@@ -64,6 +68,18 @@ class MenuCacheStore {
         'key': _refreshedAtKey(storeId),
         'value': now.toUtc().toIso8601String(),
       }, conflictAlgorithm: ConflictAlgorithm.replace);
+      if (version == null) {
+        await txn.delete(
+          'kv',
+          where: 'key = ?',
+          whereArgs: [_versionKey(storeId)],
+        );
+      } else {
+        await txn.insert('kv', {
+          'key': _versionKey(storeId),
+          'value': version,
+        }, conflictAlgorithm: ConflictAlgorithm.replace);
+      }
     });
   }
 
@@ -110,6 +126,9 @@ class MenuCacheStore {
         )
         .toList(growable: false);
   }
+
+  /// The server's menu version the cached menu was downloaded at.
+  Future<String?> version(int storeId) => _local.kv.read(_versionKey(storeId));
 
   Future<DateTime?> refreshedAt(int storeId) async {
     final value = await _local.kv.read(_refreshedAtKey(storeId));

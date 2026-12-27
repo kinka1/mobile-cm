@@ -39,6 +39,10 @@ class _FakeMenu implements MenuCacheRefresher {
 
   @override
   Future<void> ensureFilled(int storeId) async {}
+
+  @override
+  Future<MenuChange> refreshIfChanged(int storeId) async =>
+      MenuChange.unchanged;
 }
 
 class _SignedInCashier extends AuthController {

@@ -1023,6 +1023,96 @@ void main() {
     expect(repository.lastCashMovementDescription, 'Tambah modal kas');
   });
 
+  group('menu version check', () {
+    testWidgets('the cashier asks every 15 seconds whether the menu changed', (
+      tester,
+    ) async {
+      final refresher = _FakeMenuCacheRefresher();
+      await tester.pumpWidget(_testApp(menuCacheRefresher: refresher));
+      await tester.pumpAndSettle();
+      final before = refresher.checks;
+
+      await tester.pump(const Duration(seconds: 15));
+      await tester.pump();
+      expect(refresher.checks, before + 1);
+
+      await tester.pump(const Duration(seconds: 15));
+      await tester.pump();
+      expect(refresher.checks, before + 2);
+    });
+
+    testWidgets('a changed menu reloads the product list', (tester) async {
+      final refresher = _FakeMenuCacheRefresher();
+      final menu = _FakeMenuRepository();
+      await tester.pumpWidget(
+        _testApp(menuCacheRefresher: refresher, menuRepository: menu),
+      );
+      await tester.pumpAndSettle();
+      final reads = menu.getMenuCallCount;
+
+      await tester.pump(const Duration(seconds: 15));
+      await tester.pumpAndSettle();
+      expect(menu.getMenuCallCount, reads);
+
+      refresher.change = MenuChange.refreshed;
+      await tester.pump(const Duration(seconds: 15));
+      await tester.pumpAndSettle();
+      expect(menu.getMenuCallCount, greaterThan(reads));
+    });
+
+    testWidgets(
+      'menu checks stop in the background and run at once on return',
+      (tester) async {
+        final refresher = _FakeMenuCacheRefresher();
+        await tester.pumpWidget(_testApp(menuCacheRefresher: refresher));
+        await tester.pumpAndSettle();
+        final before = refresher.checks;
+
+        // The states a device goes through, in order.
+        void moveTo(List<AppLifecycleState> states) {
+          for (final state in states) {
+            tester.binding.handleAppLifecycleStateChanged(state);
+          }
+        }
+
+        moveTo(const [
+          AppLifecycleState.inactive,
+          AppLifecycleState.hidden,
+          AppLifecycleState.paused,
+        ]);
+        await tester.pump(const Duration(seconds: 45));
+        await tester.pump();
+        expect(refresher.checks, before);
+
+        moveTo(const [
+          AppLifecycleState.hidden,
+          AppLifecycleState.inactive,
+          AppLifecycleState.resumed,
+        ]);
+        await tester.pump();
+        await tester.pump();
+        expect(refresher.checks, before + 1);
+
+        await tester.pump(const Duration(seconds: 15));
+        await tester.pump();
+        expect(refresher.checks, before + 2);
+      },
+    );
+
+    testWidgets('nobody signed in means no menu checks', (tester) async {
+      final refresher = _FakeMenuCacheRefresher();
+      await tester.pumpWidget(
+        _testApp(authenticated: false, menuCacheRefresher: refresher),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.pump(const Duration(seconds: 45));
+      await tester.pump();
+
+      expect(refresher.checks, 0);
+    });
+  });
+
   group('server history', () {
     Future<void> openScreen(WidgetTester tester, IconData icon) async {
       tester.view.physicalSize = const Size(1200, 800);
@@ -3504,6 +3594,7 @@ Widget _testApp({
   _FakeBootstrapper? bootstrapper,
   List<PrinterDevice>? pairedPrinters,
   _FakeServerHistoryImporter? serverHistoryImporter,
+  _FakeMenuCacheRefresher? menuCacheRefresher,
 }) {
   return ProviderScope(
     overrides: [
@@ -3546,7 +3637,7 @@ Widget _testApp({
         (ref) => menuRepository ?? _FakeMenuRepository(),
       ),
       menuCacheRefresherProvider.overrideWith(
-        (ref) => _FakeMenuCacheRefresher(),
+        (ref) => menuCacheRefresher ?? _FakeMenuCacheRefresher(),
       ),
       menuProductRepositoryProvider.overrideWith(
         (ref) => menuProductRepository ?? _FakeMenuProductRepository(),
@@ -4390,11 +4481,21 @@ class _FakeBootstrapper implements OfflineBootstrapper {
 }
 
 class _FakeMenuCacheRefresher implements MenuCacheRefresher {
+  /// What every menu version check answers.
+  MenuChange change = MenuChange.unchanged;
+  int checks = 0;
+
   @override
   Future<void> refresh(int storeId) async {}
 
   @override
   Future<void> ensureFilled(int storeId) async {}
+
+  @override
+  Future<MenuChange> refreshIfChanged(int storeId) async {
+    checks++;
+    return change;
+  }
 }
 
 class _FakeMenuRepository implements MenuRepository {

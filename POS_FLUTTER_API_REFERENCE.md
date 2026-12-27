@@ -518,6 +518,37 @@ Catatan Flutter:
 - Cart total di Flutter hanya preview, total final tetap dari backend.
 - Jika produk memakai recipe, backend akan validasi stok ingredient saat checkout.
 
+### 7.2 Get POS Menu Version
+
+```http
+GET /api/pos/menu/version?store_id={store_id}
+```
+
+Auth required: ya (Sanctum). Akses toko diperiksa seperti `GET /api/pos/menu`.
+
+Response `200`:
+
+```json
+{
+  "status": "sukses",
+  "message": "ok",
+  "data": {
+    "store_id": 1,
+    "version": "5f1c0d6c3c2b1f0e7a9d8b4c2e6f1a3b5d7c9e0f",
+    "changed_at": "2026-12-27T02:15:00.000000Z"
+  }
+}
+```
+
+`version` berubah setiap kali produk menu, kategori, modifier, atau pemasangan modifier ke kategori di toko itu berubah. Perubahan stok tidak mengubahnya. Isinya hanya dibandingkan sama atau beda. Kontrak lengkap dan cara backend menghitungnya ada di `POS_MENU_VERSION_API.md` (project backend).
+
+Catatan Flutter:
+
+- Selama kasir login dan aplikasi terbuka, tablet menanyakan endpoint ini tiap 15 detik dan saat aplikasi kembali dibuka (`MenuAutoRefreshController`). Di latar belakang tablet berhenti bertanya.
+- Kalau `version` berbeda dari yang tersimpan bersama cache menu, tablet mengunduh `GET /api/pos/menu` (semua halaman) dan `GET /api/categories`, mengganti cache, lalu menyimpan versi baru.
+- `404` (server belum punya endpoint ini) atau jawaban tanpa `version`: tablet mengunduh menu penuh paling sering tiap 5 menit.
+- Offline atau error lain: tablet diam dan memakai menu yang ada.
+
 ## 8. Cashier Session
 
 > Catatan mode offline: aplikasi tidak lagi memanggil endpoint ini untuk transaksi, sesi kasir, dan uang masuk/keluar. Semuanya disimpan di perangkat lalu dikirim lewat `POST /api/pos/sync` (lihat bagian 16). Deskripsi di bawah tetap berlaku untuk backend.
@@ -1519,6 +1550,7 @@ Kolom terakhir menunjukkan pemakaian oleh aplikasi sejak mode offline. Endpoint 
 | Set current store | `POST` | `/api/me/current-store` | Dipakai |
 | Logout | `POST` | `/api/auth/logout` | Dipakai |
 | Menu | `GET` | `/api/pos/menu` | Dipakai |
+| Menu version | `GET` | `/api/pos/menu/version` | Dipakai tiap 15 detik selama kasir login dan aplikasi terbuka. `404` → menu penuh diunduh paling sering tiap 5 menit |
 | Saved carts list | `GET` | `/api/pos/carts` | Dipakai hanya saat persiapan awal toko (mengimpor keranjang yang sudah ada di server). Jika server membalas error yang menetap (500, atau 4xx selain 408 dan 429), toko tetap disiapkan tanpa keranjang itu dan kasir diberi tahu. Tanpa jawaban, atau 408, 429, 502, 503, 504, persiapan diulang |
 | Saved carts create, update, items, checkout | `POST` / `PUT` / `PATCH` / `DELETE` | `/api/pos/carts...` | Tidak dipakai (keranjang dan checkout lokal; diganti `order`) |
 | Open cashier | `POST` | `/api/pos/cashier-sessions/open` | Tidak dipakai (diganti `session_open` di `/api/pos/sync`) |

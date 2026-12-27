@@ -1,11 +1,17 @@
+import 'package:calon_mantoe/core/database/database_providers.dart';
 import 'package:calon_mantoe/core/network/api_exception.dart';
+import 'package:calon_mantoe/features/auth/application/auth_providers.dart';
+import 'package:calon_mantoe/features/auth/domain/entities/auth_state.dart';
+import 'package:calon_mantoe/features/auth/domain/entities/auth_user.dart';
 import 'package:calon_mantoe/features/cashier/application/menu_cache_refresher.dart';
 import 'package:calon_mantoe/features/cashier/application/menu_providers.dart';
 import 'package:calon_mantoe/features/cashier/data/local/cached_menu_repository.dart';
 import 'package:calon_mantoe/features/cashier/data/local/local_mappers.dart';
 import 'package:calon_mantoe/features/cashier/data/local/menu_cache_store.dart';
 import 'package:calon_mantoe/features/cashier/data/repositories/api_menu_repository.dart';
+import 'package:calon_mantoe/features/cashier/domain/entities/product.dart';
 import 'package:calon_mantoe/features/cashier/domain/entities/product_category.dart';
+import 'package:calon_mantoe/features/cashier/domain/repositories/menu_repository.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -35,11 +41,22 @@ const _categories = [
 ];
 
 class _FakeApi implements ApiMenuRepository {
-  _FakeApi({this.pages = const [], this.error});
+  _FakeApi({this.pages = const [], this.error, this.version});
 
   List<List<Map<String, dynamic>>> pages;
   ApiException? error;
   int fetchCount = 0;
+
+  /// What `/pos/menu/version` answers; null as a server without it.
+  String? version;
+  ApiException? versionError;
+
+  @override
+  Future<String?> getMenuVersion({required int storeId}) async {
+    final failure = versionError;
+    if (failure != null) throw failure;
+    return version;
+  }
 
   @override
   Future<({List<Map<String, dynamic>> items, int lastPage})> fetchMenuPageJson({
@@ -65,7 +82,66 @@ class _ThrowingRefresher implements MenuCacheRefresher {
   Future<void> refresh(int storeId) async => throw StateError('rusak');
 
   @override
+  Future<MenuChange> refreshIfChanged(int storeId) async =>
+      throw StateError('rusak');
+
+  @override
   Future<void> ensureFilled(int storeId) async {}
+}
+
+/// Answers menu checks with [change] and counts what was asked.
+class _ScriptedRefresher implements MenuCacheRefresher {
+  MenuChange change = MenuChange.unchanged;
+  Object? checkError;
+  int checks = 0;
+  int refreshes = 0;
+
+  @override
+  Future<MenuChange> refreshIfChanged(int storeId) async {
+    checks++;
+    final failure = checkError;
+    if (failure != null) throw failure;
+    return change;
+  }
+
+  @override
+  Future<void> refresh(int storeId) async => refreshes++;
+
+  @override
+  Future<void> ensureFilled(int storeId) async {}
+}
+
+/// Counts how often the cashier menu views read the categories.
+class _CountingMenu implements MenuRepository {
+  int categoryReads = 0;
+
+  @override
+  Future<List<ProductCategory>> getCategories({required int storeId}) async {
+    categoryReads++;
+    return _categories;
+  }
+
+  @override
+  Future<List<Product>> getMenu({
+    required int storeId,
+    int? categoryId,
+    String? search,
+    int perPage = 100,
+  }) async => const [];
+}
+
+class _SignedInAuth extends AuthController {
+  @override
+  Future<AuthState> build() async => const AuthState.authenticated(
+    user: AuthUser(
+      id: 1,
+      name: 'Kasir Test',
+      username: 'operator',
+      employeeId: 3,
+      currentStoreId: 1,
+    ),
+    token: 'test-token',
+  );
 }
 
 void main() {
@@ -222,6 +298,166 @@ void main() {
     await container
         .read(menuRefreshControllerProvider.notifier)
         .refreshQuietly();
+  });
+
+  test('a refresh remembers the menu version it downloaded', () async {
+    final store = MenuCacheStore(await openTestDatabase());
+    final api = _FakeApi(
+      pages: [
+        [_product(1, 'Kopi', 1)],
+      ],
+      version: 'v1',
+    );
+
+    await MenuCacheRefresher(api, store, () => _now).refresh(1);
+
+    expect(await store.version(1), 'v1');
+  });
+
+  test('a refresh works when the server gives no menu version', () async {
+    final store = MenuCacheStore(await openTestDatabase());
+    final api = _FakeApi(
+      pages: [
+        [_product(1, 'Kopi', 1)],
+      ],
+    )..versionError = const ApiException('Server error', statusCode: 500);
+
+    await MenuCacheRefresher(api, store, () => _now).refresh(1);
+
+    expect(await store.products(storeId: 1), hasLength(1));
+    expect(await store.version(1), isNull);
+  });
+
+  test(
+    'refreshIfChanged downloads the menu only when its version moved',
+    () async {
+      final store = MenuCacheStore(await openTestDatabase());
+      final api = _FakeApi(
+        pages: [
+          [_product(1, 'Kopi', 1)],
+        ],
+        version: 'v1',
+      );
+      final refresher = MenuCacheRefresher(api, store, () => _now);
+
+      expect(await refresher.refreshIfChanged(1), MenuChange.refreshed);
+      expect(await refresher.refreshIfChanged(1), MenuChange.unchanged);
+      expect(api.fetchCount, 1);
+
+      api
+        ..version = 'v2'
+        ..pages = [
+          [_product(1, 'Kopi', 1), _product(2, 'Teh Baru', 1)],
+        ];
+      expect(await refresher.refreshIfChanged(1), MenuChange.refreshed);
+
+      expect(api.fetchCount, 2);
+      expect((await store.products(storeId: 1)).map((p) => p.name), [
+        'Kopi',
+        'Teh Baru',
+      ]);
+      expect(await store.version(1), 'v2');
+    },
+  );
+
+  test('refreshIfChanged reports a server without menu versions', () async {
+    final store = MenuCacheStore(await openTestDatabase());
+    final api = _FakeApi(
+      pages: [
+        [_product(1, 'Kopi', 1)],
+      ],
+    );
+
+    final change = await MenuCacheRefresher(
+      api,
+      store,
+      () => _now,
+    ).refreshIfChanged(1);
+
+    expect(change, MenuChange.unsupported);
+    expect(api.fetchCount, 0);
+  });
+
+  test('refreshIfChanged passes a network failure on', () async {
+    final store = MenuCacheStore(await openTestDatabase());
+    final api = _FakeApi()
+      ..versionError = const ApiException('Tidak ada koneksi.');
+
+    await expectLater(
+      MenuCacheRefresher(api, store, () => _now).refreshIfChanged(1),
+      throwsA(isA<ApiException>()),
+    );
+    expect(api.fetchCount, 0);
+  });
+
+  group('menu check', () {
+    late _ScriptedRefresher refresher;
+    late _CountingMenu menu;
+    late DateTime now;
+    late ProviderContainer container;
+
+    setUp(() {
+      refresher = _ScriptedRefresher();
+      menu = _CountingMenu();
+      now = _now;
+      container = ProviderContainer(
+        overrides: [
+          authControllerProvider.overrideWith(_SignedInAuth.new),
+          menuCacheRefresherProvider.overrideWithValue(refresher),
+          menuRepositoryProvider.overrideWithValue(menu),
+          clockProvider.overrideWithValue(() => now),
+        ],
+      );
+      addTearDown(container.dispose);
+    });
+
+    MenuRefreshController controller() =>
+        container.read(menuRefreshControllerProvider.notifier);
+
+    test('a changed menu reloads the menu views', () async {
+      await container.read(authControllerProvider.future);
+      container.listen(posCategoriesProvider, (_, _) {});
+      await container.read(posCategoriesProvider.future);
+      expect(menu.categoryReads, 1);
+
+      await controller().refreshIfChangedQuietly();
+      await container.read(posCategoriesProvider.future);
+      expect(menu.categoryReads, 1);
+
+      refresher.change = MenuChange.refreshed;
+      await controller().refreshIfChangedQuietly();
+      await container.read(posCategoriesProvider.future);
+      expect(menu.categoryReads, 2);
+    });
+
+    test(
+      'without a menu version the whole menu is downloaded every 5 minutes',
+      () async {
+        await container.read(authControllerProvider.future);
+        refresher.change = MenuChange.unsupported;
+
+        await controller().refreshIfChangedQuietly();
+        expect(refresher.refreshes, 1);
+
+        now = _now.add(const Duration(minutes: 4, seconds: 59));
+        await controller().refreshIfChangedQuietly();
+        expect(refresher.refreshes, 1);
+
+        now = _now.add(const Duration(minutes: 5));
+        await controller().refreshIfChangedQuietly();
+        expect(refresher.refreshes, 2);
+      },
+    );
+
+    test('a failed menu check waits for the next one', () async {
+      await container.read(authControllerProvider.future);
+      refresher.checkError = const ApiException('Tidak ada koneksi.');
+
+      await controller().refreshIfChangedQuietly();
+
+      expect(refresher.checks, 1);
+      expect(refresher.refreshes, 0);
+    });
   });
 
   test('formatters match the menu model output', () {

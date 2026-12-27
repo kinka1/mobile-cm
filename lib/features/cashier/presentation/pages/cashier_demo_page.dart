@@ -8,6 +8,7 @@ import 'package:calon_mantoe/features/auth/application/auth_providers.dart';
 import 'package:calon_mantoe/features/auth/domain/entities/auth_store.dart';
 import 'package:calon_mantoe/features/cashier/application/cart_providers.dart';
 import 'package:calon_mantoe/features/cashier/application/cashier_session_providers.dart';
+import 'package:calon_mantoe/features/cashier/application/menu_auto_refresh.dart';
 import 'package:calon_mantoe/features/cashier/application/menu_providers.dart';
 import 'package:calon_mantoe/features/cashier/application/offline_bootstrapper.dart';
 import 'package:calon_mantoe/features/cashier/application/printer_providers.dart';
@@ -83,6 +84,8 @@ class _CashierDemoPageState extends ConsumerState<CashierDemoPage>
     // Build the sync controller as soon as the cashier opens, so the startup
     // sync and its timer do not depend on which screen is visible.
     ref.read(syncControllerProvider);
+    // Likewise the menu check, so web admin menu edits reach any screen.
+    ref.read(menuAutoRefreshProvider);
     WidgetsBinding.instance.addObserver(this);
   }
 
@@ -96,6 +99,9 @@ class _CashierDemoPageState extends ConsumerState<CashierDemoPage>
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
       ref.read(syncControllerProvider.notifier).onResumed();
+      ref.read(menuAutoRefreshProvider.notifier).onResumed();
+    } else if (state == AppLifecycleState.paused) {
+      ref.read(menuAutoRefreshProvider.notifier).onPaused();
     }
   }
 

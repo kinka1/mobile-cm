@@ -1,5 +1,6 @@
 import 'package:calon_mantoe/core/database/database_providers.dart';
 import 'package:calon_mantoe/core/debug/app_logger.dart';
+import 'package:calon_mantoe/core/network/api_exception.dart';
 import 'package:calon_mantoe/core/network/network_providers.dart';
 import 'package:calon_mantoe/features/auth/application/auth_providers.dart';
 import 'package:calon_mantoe/features/cashier/application/menu_cache_refresher.dart';
@@ -113,6 +114,12 @@ final menuRefreshControllerProvider =
 /// Re-downloads the current store's menu into the local cache and reloads the
 /// cashier menu providers.
 class MenuRefreshController extends Notifier<void> {
+  /// How often the whole menu is downloaded when the server gives no menu
+  /// version to check against.
+  static const fallbackInterval = Duration(minutes: 5);
+
+  DateTime? _lastRefreshAt;
+
   @override
   void build() {}
 
@@ -121,9 +128,46 @@ class MenuRefreshController extends Notifier<void> {
     final storeId = _currentStoreId(ref);
     try {
       await ref.read(menuCacheRefresherProvider).refresh(storeId);
+      _lastRefreshAt = ref.read(clockProvider)();
     } finally {
       _invalidateMenu();
     }
+  }
+
+  /// Downloads the menu when the server says it changed, and reloads the
+  /// menu views only then. A server without menu versions gets the whole
+  /// menu downloaded at most every [fallbackInterval]. Never throws: a
+  /// failed check waits for the next one.
+  Future<void> refreshIfChangedQuietly() async {
+    final storeId = _currentStoreId(ref);
+    try {
+      final change = await ref
+          .read(menuCacheRefresherProvider)
+          .refreshIfChanged(storeId);
+      switch (change) {
+        case MenuChange.refreshed:
+          _lastRefreshAt = ref.read(clockProvider)();
+          _invalidateMenu();
+        case MenuChange.unchanged:
+          break;
+        case MenuChange.unsupported:
+          if (_fallbackDue()) await refresh();
+      }
+    } on ApiException catch (error) {
+      AppLogger.info('MENU', 'cek versi menu gagal: ${error.message}');
+    } catch (error, stackTrace) {
+      AppLogger.error(
+        'MENU',
+        'Gagal mengecek versi menu',
+        '$error\n$stackTrace',
+      );
+    }
+  }
+
+  bool _fallbackDue() {
+    final last = _lastRefreshAt;
+    if (last == null) return true;
+    return ref.read(clockProvider)().difference(last) >= fallbackInterval;
   }
 
   /// For callers whose own change already succeeded: a failed refresh is only

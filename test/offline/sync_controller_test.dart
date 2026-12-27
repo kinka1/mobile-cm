@@ -181,6 +181,10 @@ class _FakeMenuRefresher implements MenuCacheRefresher {
 
   @override
   Future<void> ensureFilled(int storeId) async {}
+
+  @override
+  Future<MenuChange> refreshIfChanged(int storeId) async =>
+      MenuChange.unchanged;
 }
 
 /// Counts how often the order list is read.

@@ -109,6 +109,10 @@ Each feature under `lib/features/<feature>/` (`auth`, `cashier`, `products`, `st
   - The open session's orders and cash movements follow the cart rule below. A lasting error prepares the store without them and tells the cashier (`sessionDataFailure`); the summary then lacks the earlier sales.
   - When the server answers the cart request with a lasting error (500, or a 4xx other than 408 and 429), the store is prepared without those carts and the cashier is told. With no answer, or a passing error (408, 429, 502, 503, 504), the setup fails, so the next try still imports them.
   - A store that is already prepared opens with its cached menu and downloads the menu again in the background (`MenuRefreshController.refreshQuietly`), which reloads the menu views.
+- `MenuAutoRefreshController` brings web admin menu edits (products, categories, modifiers) to the tablet without a manual refresh.
+  - While a cashier is signed in and the app is in front, it asks `GET /pos/menu/version` every 15 s and on app resume. It stops in the background.
+  - The menu is downloaded only when that version differs from the one kept with the cache (`MenuCacheRefresher.refreshIfChanged`), and only then do the menu views reload.
+  - A server without the endpoint (404) or without a version gets the whole menu downloaded at most every 5 minutes instead. Offline checks stay silent.
   - A failed setup shows why on the "Siapkan mode offline" card, with Coba Lagi, Ganti Store and Keluar.
 - `ServerHistoryImporter` brings in the store's closed sessions from the WIB date six days ago, with their orders and cash movements, each time Riwayat or Rekap Kas opens (`serverHistoryImportProvider`).
   - Imported rows are `synced` and queue nothing. `ServerHistoryWriter` skips a row the tablet holds, matched by `server_id` or by the server's `client_id` (the tablet's `local_id`).
