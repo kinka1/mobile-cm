@@ -16,7 +16,7 @@ enum CashierScreen {
   settings,
 }
 
-const _appVersionName = '1.0.1';
+const _appVersionName = '1.2.0';
 
 class _SideMenu extends StatelessWidget {
   const _SideMenu({
