@@ -166,10 +166,17 @@ class _SavedCartTile extends StatelessWidget {
 }
 
 class _CartPane extends ConsumerStatefulWidget {
-  const _CartPane({required this.onOpen, required this.onPay});
+  const _CartPane({
+    required this.onOpen,
+    required this.onPay,
+    this.showSyncStatus = false,
+  });
 
   final ValueChanged<CashierScreen> onOpen;
   final VoidCallback onPay;
+
+  /// Shows the sync status at the start of the row with Hapus.
+  final bool showSyncStatus;
 
   @override
   ConsumerState<_CartPane> createState() => _CartPaneState();
@@ -205,7 +212,15 @@ class _CartPaneState extends ConsumerState<_CartPane> {
           padding: const EdgeInsets.fromLTRB(24, 14, 24, 18),
           child: Row(
             children: [
-              const Spacer(),
+              // The indicator shortens itself to fit what the buttons leave.
+              Expanded(
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: widget.showSyncStatus
+                      ? const SyncStatusIndicator()
+                      : const SizedBox.shrink(),
+                ),
+              ),
               IconButton(onPressed: () {}, icon: const Icon(Icons.percent)),
               IconButton(
                 onPressed: () => widget.onOpen(CashierScreen.products),

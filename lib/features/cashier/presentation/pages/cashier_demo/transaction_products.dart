@@ -30,20 +30,26 @@ class TransactionScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final wide = MediaQuery.sizeOf(context).width >= 1000;
     final productPane = _ProductPane(onOpen: onOpen);
-    final cartPane = _CartPane(onOpen: onOpen, onPay: onPay);
+    // On a tablet the sync status shares the row with Hapus. On a narrower
+    // screen the cart sits below the products, so the status keeps its own
+    // strip at the top, where the cashier sees it.
+    final cartPane = _CartPane(
+      onOpen: onOpen,
+      onPay: onPay,
+      showSyncStatus: wide,
+    );
 
     return SafeArea(
       child: Column(
         children: [
-          // Transaksi has no top bar; this strip gives the sync status a slot
-          // wide enough for its label at every tablet and phone width.
-          const Padding(
-            padding: EdgeInsets.fromLTRB(24, 6, 24, 0),
-            child: Align(
-              alignment: Alignment.centerRight,
-              child: SyncStatusIndicator(),
+          if (!wide)
+            const Padding(
+              padding: EdgeInsets.fromLTRB(24, 6, 24, 0),
+              child: Align(
+                alignment: Alignment.centerRight,
+                child: SyncStatusIndicator(),
+              ),
             ),
-          ),
           Expanded(
             child: LayoutBuilder(
               builder: (context, constraints) => RefreshIndicator(

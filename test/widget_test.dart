@@ -2172,7 +2172,80 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('Offline · 12 menunggu'), findsOneWidget);
+    // The Hapus row may be too narrow for the words: the icon stays, and
+    // the full label is in the tooltip.
+    expect(find.byIcon(Icons.cloud_off_outlined), findsOneWidget);
+    expect(find.byTooltip('Offline · 12 menunggu'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+    'tablet transaction screen puts the sync status in the Hapus row',
+    (tester) async {
+      tester.view.physicalSize = const Size(1280, 800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      await tester.pumpWidget(_testApp());
+      await tester.pumpAndSettle();
+
+      final status = tester.getRect(find.byType(SyncStatusIndicator));
+      final hapus = tester.getRect(
+        find.widgetWithText(OutlinedButton, 'Hapus'),
+      );
+      final firstIcon = tester.getRect(find.byIcon(Icons.percent));
+      expect((status.center.dy - hapus.center.dy).abs(), lessThan(2));
+      expect(status.right, lessThanOrEqualTo(firstIcon.left));
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets('the narrowest tablet keeps the Hapus row in one line', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1000, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(
+      _testApp(
+        syncController: _FakeSyncController(
+          status: const SyncStatus(
+            network: NetworkState.offline,
+            pending: 12,
+            failed: 3,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final status = tester.getRect(find.byType(SyncStatusIndicator));
+    final hapus = tester.getRect(find.widgetWithText(OutlinedButton, 'Hapus'));
+    expect((status.center.dy - hapus.center.dy).abs(), lessThan(2));
+    expect(
+      find.byTooltip('Offline · 12 menunggu. 3 perlu perhatian'),
+      findsOneWidget,
+    );
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('phone transaction screen keeps the sync status above products', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(420, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(_testApp());
+    await tester.pumpAndSettle();
+
+    final status = tester.getRect(find.byType(SyncStatusIndicator));
+    final search = tester.getRect(find.text('Cari Produk'));
+    expect(status.bottom, lessThanOrEqualTo(search.top));
   });
 
   testWidgets('phone transaction screen shows the sync status icon', (
@@ -2213,7 +2286,7 @@ void main() {
 
   for (final width in [1024.0, 1280.0]) {
     for (final expanded in [false, true]) {
-      testWidgets('transaction sync label keeps its size at $width px '
+      testWidgets('transaction sync status stays in the Hapus row at $width px '
           '(sidebar ${expanded ? 'expanded' : 'collapsed'}) with attention', (
         tester,
       ) async {
@@ -2244,24 +2317,73 @@ void main() {
           for (final error in errors) {
             final text = error.toString();
             expect(text, contains('overflowed by'));
-            expect(text, contains('cart_screen.dart:206:'));
+            expect(text, contains('cart_screen.dart:213:'));
             expect(text, isNot(contains('sync_')));
           }
         }
 
-        final label = find.text('Offline · 12 menunggu');
-        expect(label, findsOneWidget);
-        expect(find.text('2 perlu perhatian'), findsOneWidget);
+        final indicator = find.byType(SyncStatusIndicator);
+        expect(indicator, findsOneWidget);
+        final icons = find.descendant(
+          of: indicator,
+          matching: find.byType(Icon),
+        );
+        // With no room left (1024 px, sidebar open) the indicator draws
+        // nothing rather than covering the buttons.
+        if (icons.evaluate().isNotEmpty) {
+          final status = tester.getRect(icons.first);
+          final hapus = tester.getRect(
+            find.widgetWithText(OutlinedButton, 'Hapus'),
+          );
+          expect((status.center.dy - hapus.center.dy).abs(), lessThan(2));
+          expect(
+            find.byTooltip('Offline · 12 menunggu. 2 perlu perhatian'),
+            findsOneWidget,
+          );
+        }
         expect(
-          find.ancestor(of: label, matching: find.byType(FittedBox)),
+          find.descendant(of: indicator, matching: find.byType(FittedBox)),
           findsNothing,
         );
-        // Default body text is 14 px; a scaled-down label would be smaller.
-        expect(tester.getSize(label).height, greaterThanOrEqualTo(14));
         expect(tester.takeException(), isNull);
       });
     }
   }
+
+  testWidgets('a 1280 px tablet shows the sync counts in the Hapus row', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1280, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(
+      _testApp(
+        syncController: _FakeSyncController(
+          status: const SyncStatus(
+            network: NetworkState.offline,
+            pending: 12,
+            failed: 2,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final indicator = find.byType(SyncStatusIndicator);
+    expect(
+      find.descendant(of: indicator, matching: find.text('12')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: indicator, matching: find.text('2')),
+      findsOneWidget,
+    );
+    expect(find.byIcon(Icons.cloud_off_outlined), findsOneWidget);
+    expect(find.byIcon(Icons.error_outline), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
 
   group('sync indicator modes', () {
     test('syncIndicatorMode prefers words over the attention text', () {
@@ -2274,6 +2396,19 @@ void main() {
       expect(mode(200), SyncIndicatorMode.medium);
       expect(mode(199.9), SyncIndicatorMode.iconsOnly);
       expect(mode(0), SyncIndicatorMode.iconsOnly);
+    });
+
+    test('syncIndicatorMode keeps the counts before dropping to icons', () {
+      SyncIndicatorMode mode(double slot) => syncIndicatorMode(
+        slotWidth: slot,
+        fullWidth: 300,
+        mediumWidth: 200,
+        compactWidth: 120,
+      );
+
+      expect(mode(199.9), SyncIndicatorMode.compact);
+      expect(mode(120), SyncIndicatorMode.compact);
+      expect(mode(119.9), SyncIndicatorMode.iconsOnly);
     });
 
     test('without attention full and medium are the same width', () {
@@ -2341,12 +2476,35 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets('narrow slot shows both icons without words', (tester) async {
+    testWidgets('a slot too narrow for words shows the icons with counts', (
+      tester,
+    ) async {
       await pumpSlot(tester, 200);
       expect(find.text('Offline · 12 menunggu'), findsNothing);
+      expect(find.text('12'), findsOneWidget);
+      expect(find.text('2'), findsOneWidget);
       expect(find.byIcon(Icons.cloud_off_outlined), findsOneWidget);
       expect(find.byIcon(Icons.error_outline), findsOneWidget);
       expect(find.byTooltip(tooltip), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('narrow slot shows both icons without words', (tester) async {
+      await pumpSlot(tester, 100);
+      expect(find.text('Offline · 12 menunggu'), findsNothing);
+      expect(find.text('12'), findsNothing);
+      expect(find.byIcon(Icons.cloud_off_outlined), findsOneWidget);
+      expect(find.byIcon(Icons.error_outline), findsOneWidget);
+      expect(find.byTooltip(tooltip), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('a slot without room for an icon shows nothing', (
+      tester,
+    ) async {
+      await pumpSlot(tester, 30);
+      expect(find.byIcon(Icons.cloud_off_outlined), findsNothing);
+      expect(find.byIcon(Icons.error_outline), findsNothing);
       expect(tester.takeException(), isNull);
     });
 

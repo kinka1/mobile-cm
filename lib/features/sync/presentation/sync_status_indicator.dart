@@ -18,20 +18,27 @@ enum SyncIndicatorMode {
   /// Status words plus the red attention icon with its count.
   medium,
 
+  /// No words: the status icon with the waiting count, and the red
+  /// attention icon with its count.
+  compact,
+
   /// Icons only.
   iconsOnly,
 }
 
 /// Picks the richest mode whose width fits [slotWidth]. Words are preferred
 /// over the attention text: the status words stay until they themselves no
-/// longer fit.
+/// longer fit. Then the counts stay until they no longer fit; without a
+/// [compactWidth] the indicator goes straight to icons.
 SyncIndicatorMode syncIndicatorMode({
   required double slotWidth,
   required double fullWidth,
   required double mediumWidth,
+  double compactWidth = double.infinity,
 }) {
   if (slotWidth >= fullWidth) return SyncIndicatorMode.full;
   if (slotWidth >= mediumWidth) return SyncIndicatorMode.medium;
+  if (slotWidth >= compactWidth) return SyncIndicatorMode.compact;
   return SyncIndicatorMode.iconsOnly;
 }
 
@@ -39,8 +46,9 @@ SyncIndicatorMode syncIndicatorMode({
 ///
 /// It needs a bounded slot (for example a `Flexible` in a `Row`); the slot is
 /// the only thing that decides the mode (see [syncIndicatorMode]). Nothing is
-/// ever scaled. In the narrowest slots only the attention icon is kept. The
-/// full text always stays in the tooltip and the semantics.
+/// ever scaled. In the narrowest slots only the attention icon is kept, and a
+/// slot without room for one icon shows nothing. The full text always stays
+/// in the tooltip and the semantics.
 class SyncStatusIndicator extends ConsumerWidget {
   const SyncStatusIndicator({super.key});
 
@@ -63,6 +71,10 @@ class SyncStatusIndicator extends ConsumerWidget {
 
     return LayoutBuilder(
       builder: (context, constraints) {
+        if (constraints.maxWidth < _padding * 2 + _iconSize) {
+          return const SizedBox.shrink();
+        }
+        final waiting = status.waiting > 0 ? '${status.waiting}' : null;
         final statusWidth =
             _padding * 2 +
             _iconSize +
@@ -81,8 +93,20 @@ class SyncStatusIndicator extends ConsumerWidget {
               : statusWidth +
                     attentionGroup +
                     _textWidth(context, '$needsAttention', attentionStyle),
+          compactWidth:
+              _padding * 2 +
+              _iconSize +
+              (waiting == null
+                  ? 0
+                  : _gap + _textWidth(context, waiting, labelStyle)) +
+              (attention == null
+                  ? 0
+                  : attentionGroup +
+                        _textWidth(context, '$needsAttention', attentionStyle)),
         );
-        final showStatusWords = mode != SyncIndicatorMode.iconsOnly;
+        final showStatusWords =
+            mode == SyncIndicatorMode.full || mode == SyncIndicatorMode.medium;
+        final waitingText = mode == SyncIndicatorMode.compact ? waiting : null;
         // Too narrow even for both icons: keep only the one that matters
         // most, the attention icon.
         final attentionIconOnly =
@@ -92,6 +116,7 @@ class SyncStatusIndicator extends ConsumerWidget {
         final attentionText = switch (mode) {
           SyncIndicatorMode.full => attention,
           SyncIndicatorMode.medium => '$needsAttention',
+          SyncIndicatorMode.compact => '$needsAttention',
           SyncIndicatorMode.iconsOnly => null,
         };
 
@@ -117,6 +142,10 @@ class SyncStatusIndicator extends ConsumerWidget {
                     if (showStatusWords) ...[
                       const SizedBox(width: _gap),
                       Text(status.label, maxLines: 1, style: labelStyle),
+                    ],
+                    if (waitingText != null) ...[
+                      const SizedBox(width: _gap),
+                      Text(waitingText, maxLines: 1, style: labelStyle),
                     ],
                     if (attention != null) ...[
                       if (!attentionIconOnly) const SizedBox(width: _groupGap),
