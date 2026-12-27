@@ -129,7 +129,9 @@ Each feature under `lib/features/<feature>/` (`auth`, `cashier`, `products`, `st
 
 **Printing**
 - `BluetoothReceiptPrinter` (`cashier/data/repositories/`) writes in chunks and retries.
-- It falls back to the Android `MethodChannel`s `calon_mantoe/bluetooth_permissions` and `calon_mantoe/native_bluetooth_printer`, implemented in `android/app/src/main/kotlin/com/example/calon_mantoe/MainActivity.kt`.
+- Connecting tries the app's own socket first, then `print_bluetooth_thermal`. The socket is the `MethodChannel` `calon_mantoe/native_bluetooth_printer` (three modes), with `calon_mantoe/bluetooth_permissions`, both in `android/app/src/main/kotlin/com/example/calon_mantoe/MainActivity.kt`.
+  - Socket work (connect, disconnect, write) runs on one background printer thread and answers on the main thread. A printer that does not answer blocks for seconds per mode; on the main thread that froze the app until Android closed it.
+  - `bluetooth_classic` is not used to connect, for the same reason: it opens its socket on the main thread. It still lists paired printers.
 - Receipt bytes are built in `bluetooth_receipt_printer/receipt_bytes.dart`.
 - The payment receipt logo uses the format saved for the connected printer (`ReceiptLogoFormat`, kept per Bluetooth address in `kv`). Printers do not report which image command they understand, and one they misread prints as random characters. So connecting an unchecked printer offers a numbered logo test slip (also under Pengaturan › Cek Logo), and the cashier picks the format that printed cleanly. Until then receipts use raster (`GS v 0`).
 

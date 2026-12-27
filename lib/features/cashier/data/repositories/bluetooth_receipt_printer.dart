@@ -15,8 +15,14 @@ import 'package:print_bluetooth_thermal/print_bluetooth_thermal.dart';
 part 'bluetooth_receipt_printer/receipt_bytes.dart';
 
 class BluetoothReceiptPrinter {
-  BluetoothReceiptPrinter({BluetoothClassic? bluetoothClassic})
-    : _classic = bluetoothClassic ?? BluetoothClassic();
+  BluetoothReceiptPrinter({
+    BluetoothClassic? bluetoothClassic,
+    Future<bool> Function(String address)? connectThermal,
+  }) : _classic = bluetoothClassic ?? BluetoothClassic(),
+       _connectThermal = connectThermal ?? _thermalConnect;
+
+  static Future<bool> _thermalConnect(String address) =>
+      PrintBluetoothThermal.connect(macPrinterAddress: address);
 
   static const _permissionChannel = MethodChannel(
     'calon_mantoe/bluetooth_permissions',
@@ -24,13 +30,15 @@ class BluetoothReceiptPrinter {
   static const _nativePrinterChannel = MethodChannel(
     'calon_mantoe/native_bluetooth_printer',
   );
-  static const _sppUuid = '00001101-0000-1000-8000-00805f9b34fb';
   static const _writeChunkSize = 128;
   static const _writeChunkDelay = Duration(milliseconds: 120);
   static const _writeRetryDelay = Duration(milliseconds: 180);
   static const _writeMaxAttempts = 3;
 
   final BluetoothClassic _classic;
+
+  /// Opens the print_bluetooth_thermal socket (off Android's main thread).
+  final Future<bool> Function(String address) _connectThermal;
   PrinterConnection _connection = const PrinterConnection.none();
 
   Future<PrinterHardwareStatus> getHardwareStatus() async {
@@ -97,9 +105,12 @@ class BluetoothReceiptPrinter {
     return devicesByAddress.values.toList(growable: false);
   }
 
+  /// Tries the app's own socket (three modes, off Android's main thread),
+  /// then print_bluetooth_thermal. bluetooth_classic is not tried: it opens
+  /// the same socket as the secure mode but on the main thread, so a printer
+  /// that does not answer froze the app until Android closed it.
   Future<PrinterConnection> connect(PrinterDevice device) async {
     await _ensureBluetoothReady();
-    await _classic.initPermissions();
     await _safeDisconnectCurrent();
 
     final nativeConnection = await _tryNativeConnect(device.address);
@@ -114,21 +125,7 @@ class BluetoothReceiptPrinter {
       return _connection;
     }
 
-    final classicConnected = await _tryClassicConnect(device.address);
-    if (classicConnected) {
-      _connection = PrinterConnection(
-        type: PrinterConnectionType.bluetooth,
-        connected: true,
-        adapter: PrinterAdapterType.bluetoothClassic,
-        name: device.name,
-        address: device.address,
-      );
-      return _connection;
-    }
-
-    final thermalConnected = await PrintBluetoothThermal.connect(
-      macPrinterAddress: device.address,
-    );
+    final thermalConnected = await _connectThermal(device.address);
     if (thermalConnected) {
       _connection = PrinterConnection(
         type: PrinterConnectionType.bluetooth,
@@ -142,7 +139,8 @@ class BluetoothReceiptPrinter {
 
     _connection = const PrinterConnection.none();
     throw const ReceiptPrinterException(
-      'Gagal menghubungkan printer via Bluetooth Classic dan thermal plugin.',
+      'Printer tidak dapat dihubungkan. Pastikan printer menyala, dekat dengan '
+      'tablet, dan tidak sedang tersambung ke perangkat lain.',
     );
   }
 
@@ -411,14 +409,6 @@ class BluetoothReceiptPrinter {
       'native_channel_1' => PrinterAdapterType.nativeChannelOne,
       _ => PrinterAdapterType.nativeInsecure,
     };
-  }
-
-  Future<bool> _tryClassicConnect(String address) async {
-    try {
-      return _classic.connect(address, _sppUuid);
-    } on PlatformException {
-      return false;
-    }
   }
 
   Future<bool> _nativeWriteBytes(List<int> bytes) async {

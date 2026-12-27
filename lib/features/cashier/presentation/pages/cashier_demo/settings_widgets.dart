@@ -296,7 +296,7 @@ class _PrinterHelpCard extends StatelessWidget {
             'Pair printer dari pengaturan Bluetooth Android terlebih dahulu.',
           ),
           _HelpText(
-            'Aplikasi akan mencoba Native Insecure, Native Secure, Bluetooth Classic/SPP, lalu fallback thermal plugin.',
+            'Aplikasi akan mencoba Native Insecure, Native Secure, Native Channel 1, lalu fallback thermal plugin.',
           ),
           _HelpText(
             'Aktifkan izin Nearby devices / Bluetooth untuk aplikasi ini.',

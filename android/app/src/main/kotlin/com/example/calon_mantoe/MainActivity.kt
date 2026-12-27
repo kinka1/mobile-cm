@@ -6,6 +6,8 @@ import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothSocket
 import android.content.pm.PackageManager
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.util.Log
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
@@ -14,6 +16,9 @@ import io.flutter.embedding.android.FlutterActivity
 import io.flutter.plugin.common.MethodChannel
 import java.io.IOException
 import java.util.UUID
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
+import java.util.concurrent.RejectedExecutionException
 
 class MainActivity : FlutterActivity() {
     private val bluetoothPermissionChannel = "calon_mantoe/bluetooth_permissions"
@@ -25,10 +30,19 @@ class MainActivity : FlutterActivity() {
     private val printerLogTag = "NativeBtPrinter"
     private var pendingBluetoothPermissionResult: MethodChannel.Result? = null
     private var pendingStartupPermissionResult: MethodChannel.Result? = null
-    private var printerSocket: BluetoothSocket? = null
-    private var printerName: String? = null
-    private var printerAddress: String? = null
-    private var printerMode: String? = null
+
+    /**
+     * Opening and writing a printer socket block, for many seconds when the
+     * printer does not answer. On the main thread that froze the app until
+     * Android closed it, so this one thread does that work, in call order.
+     */
+    private val printerExecutor: ExecutorService = Executors.newSingleThreadExecutor()
+    private val mainHandler = Handler(Looper.getMainLooper())
+
+    @Volatile private var printerSocket: BluetoothSocket? = null
+    @Volatile private var printerName: String? = null
+    @Volatile private var printerAddress: String? = null
+    @Volatile private var printerMode: String? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -61,20 +75,76 @@ class MainActivity : FlutterActivity() {
                     if (address == null) {
                         result.error("missing_address", "Printer address is required", null)
                     } else {
-                        connectPrinter(address, result)
+                        runOnPrinterThread(result) { connectPrinter(address, it) }
                     }
                 }
-                "disconnect" -> disconnectPrinter(result)
+                "disconnect" -> runOnPrinterThread(result) { disconnectPrinter(it) }
                 "status" -> printerStatus(result)
                 "writeBytes" -> {
                     val bytes = call.arguments as? ByteArray
                     if (bytes == null) {
                         result.error("missing_bytes", "Printer bytes are required", null)
                     } else {
-                        writePrinterBytes(bytes, result)
+                        runOnPrinterThread(result) { writePrinterBytes(bytes, it) }
                     }
                 }
                 else -> result.notImplemented()
+            }
+        }
+    }
+
+    override fun onDestroy() {
+        printerExecutor.shutdown()
+        super.onDestroy()
+    }
+
+    /**
+     * Runs [work] on the printer thread. Its answer reaches Flutter on the
+     * main thread, as the channel requires, and anything it throws becomes an
+     * error answer instead of closing the app.
+     */
+    private fun runOnPrinterThread(
+        result: MethodChannel.Result,
+        work: (MethodChannel.Result) -> Unit,
+    ) {
+        val reply = MainThreadResult(result)
+        try {
+            printerExecutor.execute {
+                try {
+                    work(reply)
+                } catch (error: Exception) {
+                    Log.e(printerLogTag, "printer call failed", error)
+                    reply.error(
+                        "printer_failed",
+                        "Printer tidak merespons. Hubungkan ulang printer lalu coba lagi.",
+                        null,
+                    )
+                }
+            }
+        } catch (_: RejectedExecutionException) {
+            reply.error("printer_unavailable", "Printer sedang tidak tersedia.", null)
+        }
+    }
+
+    /** Answers Flutter on the main thread, once; later answers are dropped. */
+    private inner class MainThreadResult(
+        private val result: MethodChannel.Result,
+    ) : MethodChannel.Result {
+        private var answered = false
+
+        override fun success(value: Any?) = answer { result.success(value) }
+
+        override fun error(code: String, message: String?, details: Any?) =
+            answer { result.error(code, message, details) }
+
+        override fun notImplemented() = answer { result.notImplemented() }
+
+        private fun answer(send: () -> Unit) {
+            mainHandler.post {
+                if (!answered) {
+                    answered = true
+                    send()
+                }
             }
         }
     }
